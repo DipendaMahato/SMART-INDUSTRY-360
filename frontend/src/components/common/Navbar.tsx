@@ -1,11 +1,9 @@
 import React from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { ShieldAlert, Cpu, Activity, LogIn } from 'lucide-react';
-import { useAuth } from '../../context/AuthContext';
+import { ShieldAlert, Cpu, Activity } from 'lucide-react';
 
 export const Navbar: React.FC = () => {
   const location = useLocation();
-  const { isAuthenticated, role, user } = useAuth();
 
   const navLinks = [
     { label: 'Home', path: '/' },
@@ -56,23 +54,13 @@ export const Navbar: React.FC = () => {
             Worker SOS
           </Link>
 
-          {isAuthenticated ? (
-            <Link
-              to="/app/overview"
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold bg-blue-600 hover:bg-blue-500 text-white shadow-lg shadow-blue-600/20 transition-all"
-            >
-              <Cpu className="w-4 h-4" />
-              Command Center
-            </Link>
-          ) : (
-            <Link
-              to="/login"
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold bg-blue-600 hover:bg-blue-500 text-white shadow-lg shadow-blue-600/20 transition-all"
-            >
-              <LogIn className="w-4 h-4" />
-              Sign In
-            </Link>
-          )}
+          <Link
+            to="/app/overview"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold bg-blue-600 hover:bg-blue-500 text-white shadow-lg shadow-blue-600/20 transition-all"
+          >
+            <Cpu className="w-4 h-4" />
+            Command Center
+          </Link>
         </div>
       </div>
     </header>

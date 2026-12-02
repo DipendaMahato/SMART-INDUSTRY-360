@@ -12,7 +12,6 @@ import { api } from './services/api';
 
 // Public Pages
 import { HomePage } from './pages/public/HomePage';
-import { LoginPage } from './pages/public/LoginPage';
 
 // Worker Mobile Portal
 import { WorkerPortalPage } from './pages/worker/WorkerPortalPage';
@@ -87,14 +86,9 @@ const AppLayout: React.FC = () => {
   if (isLoading) {
     return (
       <div className="min-h-screen bg-slate-950 flex items-center justify-center text-slate-400 font-mono text-sm">
-        Authenticating Industrial Command Center...
+        Initializing Industrial Command Center...
       </div>
     );
-  }
-
-  // If not authenticated, redirect to /login
-  if (!isAuthenticated) {
-    return <Navigate to="/login" replace />;
   }
 
   return (
@@ -143,7 +137,6 @@ export const App: React.FC = () => {
             {/* Public Routes */}
             <Route element={<PublicLayout />}>
               <Route path="/" element={<HomePage />} />
-              <Route path="/login" element={<LoginPage />} />
             </Route>
 
             {/* Mobile Worker Portal */}

@@ -46,11 +46,33 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           const me = await api.getMe();
           setUser(me);
           setRole(me.role as UserRole);
+          setIsLoading(false);
+          return;
         } catch {
-          logout();
+          localStorage.removeItem('token');
+          setToken(null);
         }
       }
-      setIsLoading(false);
+      // Automatically sign in as the unified portal user so dashboard opens directly without a login page
+      try {
+        await login(UNIFIED_USER_CREDENTIALS.username, UNIFIED_USER_CREDENTIALS.pass);
+      } catch {
+        // Graceful fallback user state if backend is momentarily unavailable
+        setUser({
+          id: 1,
+          username: UNIFIED_USER_CREDENTIALS.username,
+          email: 'user@smartindustry360.com',
+          full_name: UNIFIED_USER_CREDENTIALS.title,
+          role: 'CONTROL_ROOM_OPERATOR',
+          plant_id: 1,
+          department: 'Plant Safety & Operations',
+          is_active: true,
+          created_at: new Date().toISOString(),
+        });
+        setRole('CONTROL_ROOM_OPERATOR');
+      } finally {
+        setIsLoading(false);
+      }
     };
     initAuth();
   }, []);

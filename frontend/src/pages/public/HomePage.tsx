@@ -4,7 +4,6 @@ import {
   Cpu,
   Radio,
   ArrowRight,
-  Lock,
 } from 'lucide-react';
 
 export const HomePage: React.FC = () => {
@@ -29,7 +28,7 @@ export const HomePage: React.FC = () => {
 
           <div className="mt-10 flex flex-wrap items-center justify-center gap-4">
             <Link
-              to="/login"
+              to="/app/overview"
               className="px-6 py-3.5 rounded-xl text-sm font-bold bg-blue-600 hover:bg-blue-500 text-white shadow-xl shadow-blue-600/25 flex items-center gap-2 transition-all"
             >
               <Cpu className="w-4 h-4" />
@@ -61,8 +60,8 @@ export const HomePage: React.FC = () => {
               <div className="text-xs text-slate-400 font-medium">Edge Store-and-Forward</div>
             </div>
             <div className="p-4 rounded-xl bg-slate-900/60 border border-slate-800">
-              <div className="text-2xl font-black font-mono text-amber-400">8 Roles</div>
-              <div className="text-xs text-slate-400 font-medium">Strict RBAC Authorization</div>
+              <div className="text-2xl font-black font-mono text-amber-400">4 Models</div>
+              <div className="text-xs text-slate-400 font-medium">YOLO11 AI Vision Safety</div>
             </div>
           </div>
         </div>
@@ -75,15 +74,16 @@ export const HomePage: React.FC = () => {
             Ready to Explore the Industrial Command Center?
           </h2>
           <p className="text-slate-400 text-sm max-w-2xl mx-auto">
-            Test live sensor telemetry, trigger simulated emergency scenarios, inspect AI sensor fusion models, and evaluate worker safety workflows.
+            Monitor live sensor telemetry, real-time YOLO11 Fire, PPE, Fall, and Forklift Proximity detections, and safety compliance reports directly.
           </p>
           <div className="pt-2">
             <Link
-              to="/login"
+              to="/app/overview"
               className="inline-flex items-center gap-2 px-6 py-3 rounded-xl text-sm font-bold bg-blue-600 hover:bg-blue-500 text-white shadow-lg transition-all"
             >
-              <Lock className="w-4 h-4" />
-              <span>Sign In with Documented Roles</span>
+              <Cpu className="w-4 h-4" />
+              <span>Open Command Dashboard</span>
+              <ArrowRight className="w-4 h-4" />
             </Link>
           </div>
         </div>

@@ -177,11 +177,10 @@ export const WorkerPortalPage: React.FC = () => {
           </div>
           <button
             onClick={() => {
-              logout();
-              navigate('/login');
+              navigate('/');
             }}
-            className="p-2 rounded-lg bg-slate-900 hover:bg-rose-950/60 text-slate-400 hover:text-rose-400 border border-slate-800 hover:border-rose-800 transition-colors shrink-0"
-            title="Sign Out to Login"
+            className="p-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-white border border-slate-800 transition-colors shrink-0"
+            title="Exit to Home"
           >
             <LogOut className="w-3.5 h-3.5" />
           </button>

@@ -169,13 +169,12 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
               <button
                 onClick={() => {
                   setShowUserMenu(false);
-                  logout();
-                  navigate('/login');
+                  navigate('/');
                 }}
-                className="w-full text-left px-4 py-2.5 text-rose-400 hover:bg-rose-950/30 flex items-center gap-2 transition-colors border-t border-slate-800/80"
+                className="w-full text-left px-4 py-2.5 text-slate-300 hover:bg-slate-800/80 flex items-center gap-2 transition-colors border-t border-slate-800/80"
               >
                 <LogOut className="w-3.5 h-3.5" />
-                Sign Out
+                Return to Home Page
               </button>
             </div>
           )}
