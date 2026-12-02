@@ -9,7 +9,6 @@ export const Navbar: React.FC = () => {
 
   const navLinks = [
     { label: 'Home', path: '/' },
-    { label: 'Features', path: '/features' },
   ];
 
   return (

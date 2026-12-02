@@ -12,7 +12,6 @@ import { api } from './services/api';
 
 // Public Pages
 import { HomePage } from './pages/public/HomePage';
-import { FeaturesPage } from './pages/public/FeaturesPage';
 import { LoginPage } from './pages/public/LoginPage';
 
 // Worker Mobile Portal
@@ -143,7 +142,6 @@ export const App: React.FC = () => {
             {/* Public Routes */}
             <Route element={<PublicLayout />}>
               <Route path="/" element={<HomePage />} />
-              <Route path="/features" element={<FeaturesPage />} />
               <Route path="/login" element={<LoginPage />} />
             </Route>
 
