@@ -3,18 +3,14 @@ import {
   Activity,
   Flame,
   Radio,
-  Wrench,
   Users,
   Bell,
   Cpu,
   FileBarChart,
-  TrendingUp,
   ShieldCheck,
   RefreshCw,
   Clock,
   ArrowRight,
-  Wifi,
-  AlertTriangle,
   CheckCircle2,
   Camera,
   HardHat,
@@ -416,10 +412,10 @@ export const OverviewDashboardPage: React.FC<{ plantId: number }> = ({ plantId }
               FPS: {(visionStatus?.fps ?? 0).toFixed(1)} · OBJ: {visionStatus?.detection_count ?? 0}
             </span>
             <Link
-              to="/app/vision"
+              to="/app/reports"
               className="px-3 py-1 rounded-lg bg-blue-600/20 hover:bg-blue-600/30 text-blue-300 border border-blue-500/30 font-semibold transition-colors"
             >
-              Open Vision Console →
+              View Evidence Logs →
             </Link>
           </div>
         </div>
@@ -500,11 +496,9 @@ export const OverviewDashboardPage: React.FC<{ plantId: number }> = ({ plantId }
       </div>
 
       {/* ── Quick Actions Row ── */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         {[
           { label: 'Live Sensor Monitoring', path: '/app/monitoring', icon: Activity,     color: 'blue' },
-          { label: 'AI Vision Safety',       path: '/app/vision',     icon: Camera,       color: 'purple' },
-          { label: 'Equipment Fleet',        path: '/app/equipment',  icon: Wrench,       color: 'rose' },
           { label: 'Safety Reports',         path: '/app/reports',    icon: FileBarChart, color: 'amber' },
         ].map(({ label, path, icon: Icon, color }) => (
           <Link
