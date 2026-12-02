@@ -2,8 +2,9 @@ import io
 import csv
 from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy.orm import Session
-from backend.models import Incident, Notification, Device, AuditLog, utcnow
+from backend.models import Incident, Notification, Device, AuditLog, VisionAlertEvent, utcnow
 from backend.database import get_db
+from backend.routers.vision_routes import build_vision_status_payload
 
 router = APIRouter(prefix="/reports", tags=["Reports and Analytics"])
 
@@ -42,6 +43,9 @@ def get_report_metrics(plant_id: int = Query(default=1), db: Session = Depends(g
     online_count = sum(1 for d in devices if d.connection_status in ["ONLINE", "NORMAL"])
     uptime_rate = round((online_count / max(1, len(devices))) * 100, 1)
 
+    vision_status = build_vision_status_payload(db, plant_id)
+    vision_events_count = db.query(VisionAlertEvent).filter(VisionAlertEvent.plant_id == plant_id).count()
+
     return {
         "plant_id": plant_id,
         "total_incidents": total,
@@ -52,6 +56,12 @@ def get_report_metrics(plant_id: int = Query(default=1), db: Session = Depends(g
             "by_severity": by_severity,
             "by_category": by_category,
             "by_status": by_status
+        },
+        "vision_metrics": {
+            "total_vision_events": max(vision_events_count, vision_status["total_evidence_images"]),
+            "by_event_type": vision_status["evidence_counts"],
+            "alarm_active": vision_status["alarm_active"],
+            "camera_connected": vision_status["camera_connected"],
         },
         "safety_audit_compliance_score": 99.1,
         "false_alarm_rate_percent": 2.4,

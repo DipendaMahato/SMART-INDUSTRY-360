@@ -6,6 +6,7 @@ from backend.models import (
     Device, Incident, Notification, WorkOrder, Worker, GatewayHealth, Telemetry, Zone, utcnow
 )
 from backend.auth import get_current_user
+from backend.routers.vision_routes import build_vision_status_payload
 
 router = APIRouter(prefix="/dashboard", tags=["Dashboard"])
 
@@ -72,6 +73,7 @@ def get_dashboard_summary(plant_id: int = Query(default=1), db: Session = Depend
             "zones_warning": zone_hazard_counts["WARNING"],
             "zones_evacuate": zone_hazard_counts["EVACUATE"]
         },
+        "vision_summary": build_vision_status_payload(db, plant_id),
         "recent_readings_sample": [
             {
                 "metric_name": r.metric_name,

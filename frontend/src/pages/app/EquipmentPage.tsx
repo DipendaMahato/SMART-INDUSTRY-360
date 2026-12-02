@@ -10,13 +10,18 @@ import {
   ShieldCheck,
   Plus,
   Trash2,
+  Truck,
 } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { api } from '../../services/api';
+import { useWebSocket } from '../../context/WebSocketContext';
 import { StatusBadge } from '../../components/common/StatusBadge';
-import { Equipment } from '../../types';
+import { Equipment, VisionStatus } from '../../types';
 
 export const EquipmentPage: React.FC<{ plantId: number }> = ({ plantId }) => {
+  const { subscribe } = useWebSocket();
   const [equipmentList, setEquipmentList] = useState<Equipment[]>([]);
+  const [visionStatus, setVisionStatus] = useState<VisionStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -41,8 +46,12 @@ export const EquipmentPage: React.FC<{ plantId: number }> = ({ plantId }) => {
   const fetchEquipmentData = async (isManualRefresh = false) => {
     if (isManualRefresh) setRefreshing(true);
     try {
-      const data = await api.getEquipment(plantId);
+      const [data, vis] = await Promise.all([
+        api.getEquipment(plantId),
+        api.getVisionStatus(plantId).catch(() => null),
+      ]);
       setEquipmentList(data);
+      if (vis) setVisionStatus(vis);
     } catch (err) {
       console.error('Failed to load equipment data:', err);
     } finally {
@@ -53,7 +62,13 @@ export const EquipmentPage: React.FC<{ plantId: number }> = ({ plantId }) => {
 
   useEffect(() => {
     fetchEquipmentData();
-  }, [plantId]);
+    const unsubVis = subscribe('VISION_STATUS_UPDATED', (payload: VisionStatus) => {
+      setVisionStatus(payload);
+    });
+    return () => {
+      unsubVis();
+    };
+  }, [plantId, subscribe]);
 
   const handleCreateEquipment = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -155,6 +170,50 @@ export const EquipmentPage: React.FC<{ plantId: number }> = ({ plantId }) => {
             <span>Refresh</span>
           </button>
         </div>
+      </div>
+
+      {/* ── Model 4: Live Worker-Forklift Proximity Safety Bar ── */}
+      <div
+        className={`p-4 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+          visionStatus?.proximity?.active
+            ? 'bg-rose-950/40 border-rose-700/70'
+            : 'bg-slate-900/90 border-slate-800'
+        }`}
+      >
+        <div className="flex items-center gap-3">
+          <div className={`p-2 rounded-xl border ${
+            visionStatus?.proximity?.active
+              ? 'bg-rose-500/20 border-rose-500/40 text-rose-400 animate-pulse'
+              : 'bg-cyan-500/10 border-cyan-500/20 text-cyan-400'
+          }`}>
+            <Truck className="w-5 h-5" />
+          </div>
+          <div>
+            <div className="text-xs font-bold text-white flex items-center gap-2">
+              <span>Worker-Forklift Visual Proximity Monitor (YOLO11 Model 4)</span>
+              <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold border ${
+                visionStatus?.proximity?.active
+                  ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
+                  : 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30'
+              }`}>
+                {visionStatus?.proximity?.status_text || 'PROXIMITY: NO VISUAL RISK'}
+              </span>
+            </div>
+            <div className="text-[11px] text-slate-400 font-mono mt-0.5">
+              Threshold Ratio: 0.08 · Current Closest Gap:{' '}
+              {visionStatus?.proximity?.closest_gap_ratio != null
+                ? visionStatus.proximity.closest_gap_ratio.toFixed(3)
+                : '—'}{' '}
+              · Saved Proximity Alerts: {visionStatus?.evidence_counts?.PROXIMITY ?? 0}
+            </div>
+          </div>
+        </div>
+        <Link
+          to="/app/vision"
+          className="text-xs font-semibold text-blue-400 hover:text-blue-300 font-mono shrink-0"
+        >
+          View Vision Monitor →
+        </Link>
       </div>
 
       {/* ── Essential Fleet KPIs ── */}

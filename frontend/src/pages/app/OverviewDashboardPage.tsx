@@ -16,6 +16,12 @@ import {
   Wifi,
   AlertTriangle,
   CheckCircle2,
+  Camera,
+  HardHat,
+  UserX,
+  Truck,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -48,6 +54,7 @@ export const OverviewDashboardPage: React.FC<{ plantId: number }> = ({ plantId }
   const { user, role } = useAuth();
   const { subscribe } = useWebSocket();
   const [summary, setSummary] = useState<any>(null);
+  const [visionStatus, setVisionStatus] = useState<any>(null);
   const [trendData, setTrendData] = useState<any[]>([]);
   const [selectedMetric, setSelectedMetric] = useState<string>('temperature');
   const [loading, setLoading] = useState<boolean>(true);
@@ -57,9 +64,14 @@ export const OverviewDashboardPage: React.FC<{ plantId: number }> = ({ plantId }
   const fetchDashboardData = async () => {
     try {
       setRefreshing(true);
-      const sum = await api.getDashboardSummary(plantId);
+      const [sum, trends] = await Promise.all([
+        api.getDashboardSummary(plantId),
+        api.getDashboardTrends(selectedMetric),
+      ]);
       setSummary(sum);
-      const trends = await api.getDashboardTrends(selectedMetric);
+      if (sum?.vision_summary) {
+        setVisionStatus(sum.vision_summary);
+      }
       setTrendData(trends);
       setLastRefreshed(new Date());
     } catch (err) {
@@ -74,10 +86,14 @@ export const OverviewDashboardPage: React.FC<{ plantId: number }> = ({ plantId }
     fetchDashboardData();
     const unsubInc = subscribe('INCIDENT_CREATED', () => fetchDashboardData());
     const unsubIncUp = subscribe('INCIDENT_UPDATED', () => fetchDashboardData());
+    const unsubVis = subscribe('VISION_STATUS_UPDATED', (payload: any) => {
+      setVisionStatus(payload);
+    });
     const interval = setInterval(fetchDashboardData, 8000);
     return () => {
       unsubInc();
       unsubIncUp();
+      unsubVis();
       clearInterval(interval);
     };
   }, [plantId, selectedMetric]);
@@ -367,12 +383,129 @@ export const OverviewDashboardPage: React.FC<{ plantId: number }> = ({ plantId }
         </div>
       </div>
 
+      {/* ── Integrated YOLO11 4-Model Vision Safety Status ── */}
+      <div className="p-6 rounded-2xl bg-slate-900 border border-slate-800 shadow-xl space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-800">
+          <div>
+            <h3 className="text-sm font-bold text-white flex items-center gap-2">
+              <Camera className="w-4 h-4 text-blue-400" />
+              Integrated YOLO11 Safety Vision Suite (4 Active Models)
+            </h3>
+            <p className="text-[11px] text-slate-400 mt-0.5">
+              Real-time Laptop Webcam inference for Fire, PPE Violations, Fallen-Person, and Worker-Forklift Proximity
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono">
+            <span className={`px-2.5 py-1 rounded-lg border font-bold ${
+              visionStatus?.camera_connected
+                ? 'bg-emerald-950/60 text-emerald-400 border-emerald-800'
+                : 'bg-slate-950 text-slate-400 border-slate-800'
+            }`}>
+              CAM: {visionStatus?.camera_connected ? 'ONLINE' : 'OFFLINE'}
+            </span>
+            <span className={`px-2.5 py-1 rounded-lg border font-bold flex items-center gap-1 ${
+              visionStatus?.alarm_active
+                ? 'bg-rose-950/70 text-rose-400 border-rose-700 animate-pulse'
+                : 'bg-slate-950 text-emerald-400 border-slate-800'
+            }`}>
+              {visionStatus?.alarm_active ? <Volume2 className="w-3 h-3" /> : <VolumeX className="w-3 h-3" />}
+              ALARM: {visionStatus?.alarm_active ? 'ON' : 'OFF'}
+            </span>
+            <span className="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 text-slate-300">
+              FPS: {(visionStatus?.fps ?? 0).toFixed(1)} · OBJ: {visionStatus?.detection_count ?? 0}
+            </span>
+            <Link
+              to="/app/vision"
+              className="px-3 py-1 rounded-lg bg-blue-600/20 hover:bg-blue-600/30 text-blue-300 border border-blue-500/30 font-semibold transition-colors"
+            >
+              Open Vision Console →
+            </Link>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          {/* Model 1: Fire */}
+          <div className={`p-4 rounded-xl border space-y-1.5 ${
+            visionStatus?.fire?.active
+              ? 'bg-rose-950/40 border-rose-600/70'
+              : 'bg-slate-950/70 border-slate-800'
+          }`}>
+            <div className="flex items-center justify-between text-[11px] font-mono text-slate-400">
+              <span>MODEL 1 · FIRE</span>
+              <Flame className={`w-4 h-4 ${visionStatus?.fire?.active ? 'text-rose-400 animate-pulse' : 'text-orange-400'}`} />
+            </div>
+            <div className={`text-sm font-black font-mono ${visionStatus?.fire?.active ? 'text-rose-400' : 'text-emerald-400'}`}>
+              {visionStatus?.fire?.status_text || 'FIRE: NORMAL'}
+            </div>
+            <div className="text-[11px] text-slate-400 font-mono">
+              Conf: {((visionStatus?.fire?.confidence ?? 0) * 100).toFixed(1)}% · Alerts: {visionStatus?.evidence_counts?.FIRE ?? 0}
+            </div>
+          </div>
+
+          {/* Model 2: PPE */}
+          <div className={`p-4 rounded-xl border space-y-1.5 ${
+            visionStatus?.ppe?.violation_active
+              ? 'bg-rose-950/40 border-rose-600/70'
+              : 'bg-slate-950/70 border-slate-800'
+          }`}>
+            <div className="flex items-center justify-between text-[11px] font-mono text-slate-400">
+              <span>MODEL 2 · PPE</span>
+              <HardHat className={`w-4 h-4 ${visionStatus?.ppe?.violation_active ? 'text-rose-400 animate-pulse' : 'text-amber-400'}`} />
+            </div>
+            <div className={`text-sm font-black font-mono ${visionStatus?.ppe?.violation_active ? 'text-rose-400' : 'text-emerald-400'}`}>
+              {visionStatus?.ppe?.status_text || 'PPE: NO VIOLATION CLASS DETECTED'}
+            </div>
+            <div className="text-[11px] text-slate-400 font-mono">
+              Detections: {visionStatus?.ppe?.detections?.length ?? 0} · Alerts: {visionStatus?.evidence_counts?.PPE ?? 0}
+            </div>
+          </div>
+
+          {/* Model 3: Fall */}
+          <div className={`p-4 rounded-xl border space-y-1.5 ${
+            visionStatus?.fall?.active
+              ? 'bg-rose-950/40 border-rose-600/70'
+              : 'bg-slate-950/70 border-slate-800'
+          }`}>
+            <div className="flex items-center justify-between text-[11px] font-mono text-slate-400">
+              <span>MODEL 3 · FALLEN-PERSON</span>
+              <UserX className={`w-4 h-4 ${visionStatus?.fall?.active ? 'text-rose-400 animate-pulse' : 'text-purple-400'}`} />
+            </div>
+            <div className={`text-sm font-black font-mono ${visionStatus?.fall?.active ? 'text-rose-400' : 'text-emerald-400'}`}>
+              {visionStatus?.fall?.status_text || 'FALL: NORMAL'}
+            </div>
+            <div className="text-[11px] text-slate-400 font-mono">
+              Conf: {((visionStatus?.fall?.confidence ?? 0) * 100).toFixed(1)}% · Alerts: {visionStatus?.evidence_counts?.FALL ?? 0}
+            </div>
+          </div>
+
+          {/* Model 4: Worker-Forklift Proximity */}
+          <div className={`p-4 rounded-xl border space-y-1.5 ${
+            visionStatus?.proximity?.active
+              ? 'bg-rose-950/40 border-rose-600/70'
+              : 'bg-slate-950/70 border-slate-800'
+          }`}>
+            <div className="flex items-center justify-between text-[11px] font-mono text-slate-400">
+              <span>MODEL 4 · FORKLIFT RISK</span>
+              <Truck className={`w-4 h-4 ${visionStatus?.proximity?.active ? 'text-rose-400 animate-pulse' : 'text-cyan-400'}`} />
+            </div>
+            <div className={`text-sm font-black font-mono ${visionStatus?.proximity?.active ? 'text-rose-400' : 'text-emerald-400'}`}>
+              {visionStatus?.proximity?.status_text || 'PROXIMITY: NO VISUAL RISK'}
+            </div>
+            <div className="text-[11px] text-slate-400 font-mono">
+              Gap: {visionStatus?.proximity?.closest_gap_ratio != null ? visionStatus.proximity.closest_gap_ratio.toFixed(3) : '—'} · Alerts: {visionStatus?.evidence_counts?.PROXIMITY ?? 0}
+            </div>
+          </div>
+        </div>
+      </div>
+
       {/* ── Quick Actions Row ── */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
         {[
-          { label: 'Live Monitoring',       path: '/app/monitoring',      icon: Activity,       color: 'blue' },
-          { label: 'Equipment Fleet',       path: '/app/equipment',       icon: Wrench,         color: 'rose' },
-          { label: 'Safety Reports',        path: '/app/reports',         icon: FileBarChart,   color: 'amber' },
+          { label: 'Live Sensor Monitoring', path: '/app/monitoring', icon: Activity,     color: 'blue' },
+          { label: 'AI Vision Safety',       path: '/app/vision',     icon: Camera,       color: 'purple' },
+          { label: 'Equipment Fleet',        path: '/app/equipment',  icon: Wrench,       color: 'rose' },
+          { label: 'Safety Reports',         path: '/app/reports',    icon: FileBarChart, color: 'amber' },
         ].map(({ label, path, icon: Icon, color }) => (
           <Link
             key={path}

@@ -368,3 +368,57 @@ class SimulationInjectPayload(BaseModel):
     scenario_type: str # GAS_LEAK, THERMAL_RUNAWAY, VIBRATION_SPIKE, WORKER_SOS, GATEWAY_DROP, RECONNECT_SYNC
     severity: str = "CRITICAL"
     notes: Optional[str] = "Triggered from Industrial Command Simulator Drawer"
+
+class VisionStatusIngest(BaseModel):
+    plant_id: int = 1
+    camera_connected: bool = True
+    alarm_active: bool = False
+    fps: float = 0.0
+    detection_count: int = 0
+    fire_active: bool = False
+    fire_confidence: float = 0.0
+    ppe_violation_active: bool = False
+    ppe_detections: list[dict] = []
+    fall_active: bool = False
+    fall_confidence: float = 0.0
+    fall_detections: list[dict] = []
+    proximity_active: bool = False
+    closest_gap_ratio: Optional[float] = None
+    proximity_detections: list[dict] = []
+
+class VisionEventIngest(BaseModel):
+    plant_id: int = 1
+    event_type: str  # FIRE, PPE, FALL, PROXIMITY, MANUAL
+    severity: Optional[str] = None
+    status_label: Optional[str] = None
+    confidence: float = 0.0
+    gap_ratio: Optional[float] = None
+    detections: list[dict] = []
+    image_filename: Optional[str] = None
+    image_folder: Optional[str] = None
+    alarm_triggered: bool = False
+    notes: Optional[str] = None
+    create_incident: bool = True
+
+class VisionEventOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    plant_id: int
+    event_type: str
+    severity: str
+    model_name: str
+    status_label: str
+    confidence: float
+    gap_ratio: Optional[float] = None
+    detections_json: Optional[str] = None
+    image_filename: Optional[str] = None
+    image_folder: Optional[str] = None
+    image_url: Optional[str] = None
+    alarm_triggered: bool
+    verification_status: str
+    notes: Optional[str] = None
+    created_at: datetime.datetime
+
+class VisionEventVerify(BaseModel):
+    status: str  # VERIFIED, FALSE_ALARM
+    notes: Optional[str] = None

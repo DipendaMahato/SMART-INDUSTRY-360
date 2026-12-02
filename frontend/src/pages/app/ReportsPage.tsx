@@ -17,14 +17,16 @@ import {
   Zap,
   Info,
   Trash2,
+  Camera,
 } from 'lucide-react';
 import { api } from '../../services/api';
 import { StatusBadge } from '../../components/common/StatusBadge';
-import { Incident } from '../../types';
+import { Incident, VisionAlertEvent } from '../../types';
 
 export const ReportsPage: React.FC<{ plantId: number }> = ({ plantId }) => {
   const [metrics, setMetrics] = useState<any>(null);
   const [incidents, setIncidents] = useState<Incident[]>([]);
+  const [visionEvents, setVisionEvents] = useState<VisionAlertEvent[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -61,12 +63,14 @@ export const ReportsPage: React.FC<{ plantId: number }> = ({ plantId }) => {
   const fetchData = async (isManual = false) => {
     if (isManual) setRefreshing(true);
     try {
-      const [m, inc] = await Promise.all([
+      const [m, inc, vis] = await Promise.all([
         api.getReportMetrics(plantId),
         api.getIncidents(plantId),
+        api.getVisionEvents(plantId).catch(() => []),
       ]);
       setMetrics(m);
       setIncidents(inc || []);
+      setVisionEvents(vis || []);
     } catch (err) {
       console.error('Failed to load reports data:', err);
     } finally {
@@ -479,6 +483,88 @@ export const ReportsPage: React.FC<{ plantId: number }> = ({ plantId }) => {
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* ── YOLO11 Vision Safety Evidence & Alert Summary ── */}
+      <div className="p-5 rounded-2xl bg-slate-900 border border-slate-800 shadow-xl space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-800">
+          <div>
+            <h3 className="text-sm font-bold text-white uppercase tracking-wider font-mono flex items-center gap-2">
+              <Camera className="w-4 h-4 text-blue-400" />
+              YOLO11 Vision Safety Evidence Ledger ({visionEvents.length})
+            </h3>
+            <p className="text-xs text-slate-400 mt-0.5">
+              Recorded camera detections and evidence snapshots across Fire, PPE, Fall, Worker-Forklift Proximity, and Manual captures.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2 text-[11px] font-mono">
+            {['FIRE', 'PPE', 'FALL', 'PROXIMITY', 'MANUAL'].map((et) => (
+              <span key={et} className="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 text-slate-300">
+                {et}: <strong className="text-blue-400">{metrics?.vision_metrics?.by_event_type?.[et] ?? 0}</strong>
+              </span>
+            ))}
+          </div>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead>
+              <tr className="border-b border-slate-800 text-slate-400 font-mono text-[11px] uppercase tracking-wider">
+                <th className="pb-3 font-semibold">Category</th>
+                <th className="pb-3 font-semibold">YOLO11 Model</th>
+                <th className="pb-3 font-semibold">Detected Status</th>
+                <th className="pb-3 font-semibold">Confidence</th>
+                <th className="pb-3 font-semibold">Alarm</th>
+                <th className="pb-3 font-semibold">Evidence File</th>
+                <th className="pb-3 font-semibold">Verification</th>
+                <th className="pb-3 font-semibold">Captured At</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-800/60 font-sans">
+              {visionEvents.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="py-8 text-center text-slate-500">
+                    No YOLO11 vision alert evidence captured yet.
+                  </td>
+                </tr>
+              ) : (
+                visionEvents.slice(0, 25).map((ev) => (
+                  <tr key={`${ev.id}-${ev.image_filename}`} className="hover:bg-slate-850/60 transition-colors">
+                    <td className="py-3 font-mono font-bold text-blue-400">{ev.event_type}</td>
+                    <td className="py-3 text-slate-300">{ev.model_name}</td>
+                    <td className="py-3 font-semibold text-white">{ev.status_label}</td>
+                    <td className="py-3 font-mono text-slate-300">{(ev.confidence * 100).toFixed(1)}%</td>
+                    <td className="py-3 font-mono">
+                      <span className={ev.alarm_triggered ? 'text-rose-400 font-bold' : 'text-slate-500'}>
+                        {ev.alarm_triggered ? 'ON' : 'OFF'}
+                      </span>
+                    </td>
+                    <td className="py-3 font-mono text-[11px] text-slate-400">
+                      {ev.image_url ? (
+                        <a
+                          href={ev.image_url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-blue-400 hover:underline"
+                        >
+                          {ev.image_filename}
+                        </a>
+                      ) : (
+                        '—'
+                      )}
+                    </td>
+                    <td className="py-3">
+                      <StatusBadge status={ev.verification_status} />
+                    </td>
+                    <td className="py-3 text-slate-400 font-mono text-[11px]">
+                      {ev.created_at ? new Date(ev.created_at).toLocaleString() : '—'}
                     </td>
                   </tr>
                 ))

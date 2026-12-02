@@ -3,6 +3,7 @@ import { NavLink } from 'react-router-dom';
 import {
   LayoutDashboard,
   Activity,
+  Camera,
   Wrench,
   FileBarChart,
   ChevronLeft,
@@ -12,9 +13,14 @@ import {
 interface AppSidebarProps {
   criticalCount?: number;
   alertCount?: number;
+  visionAlarmActive?: boolean;
 }
 
-export const AppSidebar: React.FC<AppSidebarProps> = ({ criticalCount = 0, alertCount = 0 }) => {
+export const AppSidebar: React.FC<AppSidebarProps> = ({
+  criticalCount = 0,
+  alertCount = 0,
+  visionAlarmActive = false,
+}) => {
   const [collapsed, setCollapsed] = useState(false);
 
   const navigationGroups = [
@@ -23,6 +29,12 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({ criticalCount = 0, alert
       items: [
         { label: 'Overview Dashboard',    path: '/app/overview',          icon: LayoutDashboard },
         { label: 'Live Monitoring',       path: '/app/monitoring',        icon: Activity },
+        {
+          label: 'AI Vision Safety',
+          path: '/app/vision',
+          icon: Camera,
+          ...(visionAlarmActive ? { badge: 'ALARM', badgeColor: 'bg-rose-600 text-white animate-pulse' } : {}),
+        },
       ],
     },
     {

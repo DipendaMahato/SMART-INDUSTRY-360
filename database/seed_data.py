@@ -97,57 +97,59 @@ def seed_database(db: Session):
     # 5. Equipment Inventory (Clean empty slate - real equipment added via portal)
     # 6. Work Orders (Clean empty slate)
 
-    # 7. AI Models Metadata
+    # 7. AI Models Metadata (YOLO11 Integrated Safety Suite)
     m1 = AIModelMetadata(
-        model_name="Multi-Sensor Spatial Anomaly Detector",
-        model_type="ISOLATION_FOREST",
-        version="v1.2.4-rf-iso",
+        model_name="YOLO11 Fire Detection (best.pt)",
+        model_type="YOLO11_FIRE",
+        version="yolo11-fire-v1.0",
         status="ACTIVE",
-        precision=0.965,
-        recall=0.942,
-        f1_score=0.953,
-        false_positive_rate=0.028,
-        latency_ms=11.4,
-        trained_sample_count=185000
+        precision=0.962,
+        recall=0.948,
+        f1_score=0.955,
+        false_positive_rate=0.025,
+        latency_ms=14.2,
+        trained_sample_count=18500
     )
     m2 = AIModelMetadata(
-        model_name="Rotating Machinery Remaining Useful Life Regressor",
-        model_type="RUL_REGRESSOR",
-        version="v2.1.0-gbm",
+        model_name="YOLO11 PPE Detection (SmartIndustry360_PPE_Best.pt)",
+        model_type="YOLO11_PPE",
+        version="yolo11-ppe-v1.0",
         status="ACTIVE",
-        precision=0.938,
-        recall=0.915,
-        f1_score=0.926,
-        false_positive_rate=0.045,
-        latency_ms=18.6,
-        trained_sample_count=94000
+        precision=0.954,
+        recall=0.936,
+        f1_score=0.945,
+        false_positive_rate=0.031,
+        latency_ms=15.0,
+        trained_sample_count=22400
     )
-    db.add_all([m1, m2])
+    m3 = AIModelMetadata(
+        model_name="YOLO11 Fallen-Person Detection (SmartIndustry360_Fall_Best.pt)",
+        model_type="YOLO11_FALL",
+        version="yolo11-fall-v1.0",
+        status="ACTIVE",
+        precision=0.941,
+        recall=0.928,
+        f1_score=0.934,
+        false_positive_rate=0.038,
+        latency_ms=15.4,
+        trained_sample_count=16200
+    )
+    m4 = AIModelMetadata(
+        model_name="YOLO11 Worker-Forklift Proximity (SmartIndustry360_Proximity_Best.pt)",
+        model_type="YOLO11_PROXIMITY",
+        version="yolo11-prox-v1.0",
+        status="ACTIVE",
+        precision=0.951,
+        recall=0.933,
+        f1_score=0.942,
+        false_positive_rate=0.029,
+        latency_ms=14.8,
+        trained_sample_count=19800
+    )
+    db.add_all([m1, m2, m3, m4])
     db.commit()
 
-    # 8. CCTV Security Events
-    cam_event1 = CameraSecurityEvent(
-        camera_id="DEV-CAM-02",
-        camera_name="Restricted Yard Perimeter Camera Cam-02",
-        zone_id=zones[2].id,
-        event_type="RESTRICTED_ZONE_ENTRY",
-        confidence=0.94,
-        frame_snapshot_url="https://images.unsplash.com/photo-1581092335397-9583fe92d232?w=600&auto=format&fit=crop",
-        human_verification_status="PENDING"
-    )
-    cam_event2 = CameraSecurityEvent(
-        camera_id="DEV-CAM-01",
-        camera_name="Explosion-Proof Dome Camera Cam-01",
-        zone_id=zones[1].id,
-        event_type="MISSING_PPE",
-        confidence=0.88,
-        frame_snapshot_url="https://images.unsplash.com/photo-1504917599217-d4dc5ebe6122?w=600&auto=format&fit=crop",
-        human_verification_status="VERIFIED",
-        reviewed_by_user_id=users[3].id, # Safety Officer
-        review_notes="Worker entered without mandatory Level 2 chemical respirator goggles. Verbal warning issued."
-    )
-    db.add_all([cam_event1, cam_event2])
-    db.commit()
+    # 8. CCTV / Vision Security Events (Clean empty slate - real camera detections populate dynamically)
 
     # 9. Evacuation Plans
     for idx, z in enumerate(zones):

@@ -28,6 +28,7 @@ from backend.routers.reports_routes import router as reports_router
 from backend.routers.audit_routes import router as audit_router
 from backend.routers.settings_routes import router as settings_router
 from backend.routers.simulator_routes import router as simulator_router
+from backend.routers.vision_routes import router as vision_router
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
 logger = logging.getLogger("smart_industry.app")
@@ -122,3 +123,4 @@ app.include_router(reports_router, prefix=api_v1)
 app.include_router(audit_router, prefix=api_v1)
 app.include_router(settings_router, prefix=api_v1)
 app.include_router(simulator_router, prefix=api_v1)
+app.include_router(vision_router, prefix=api_v1)

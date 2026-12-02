@@ -182,3 +182,70 @@ def test_ai_anomaly_engine_evaluation():
     assert risk_h > 70.0
     assert "COMBUSTIBLE_GAS_LEAK_CRITICAL" in reasons_h
     assert "THERMAL_CRITICAL_EXCEEDANCE" in reasons_h
+
+def test_vision_status_and_events_lifecycle():
+    # 1. Push live 4-model YOLO11 status
+    status_res = client.post("/api/v1/vision/status", json={
+        "plant_id": 1,
+        "camera_connected": True,
+        "alarm_active": True,
+        "fps": 24.5,
+        "detection_count": 3,
+        "fire_active": True,
+        "fire_confidence": 0.91,
+        "ppe_violation_active": True,
+        "ppe_detections": [{"class": "NO-Hardhat", "confidence": 0.87, "violation": True}],
+        "fall_active": False,
+        "fall_confidence": 0.0,
+        "fall_detections": [],
+        "proximity_active": True,
+        "closest_gap_ratio": 0.05,
+        "proximity_detections": [
+            {"class": "PERSON", "confidence": 0.92, "proximity_warning": True},
+            {"class": "FORKLIFT", "confidence": 0.95, "proximity_warning": True},
+        ],
+    })
+    assert status_res.status_code == 200
+    st = status_res.json()
+    assert st["camera_connected"] is True
+    assert st["alarm_active"] is True
+    assert st["fire"]["status_text"] == "FIRE: DETECTED"
+    assert st["ppe"]["status_text"] == "PPE: VIOLATION"
+    assert st["fall"]["status_text"] == "FALL: NORMAL"
+    assert st["proximity"]["status_text"] == "PROXIMITY: WORKER-FORKLIFT RISK"
+    assert len(st["models"]) == 4
+
+    # 2. Record a vision alert event (without polluting plant Incidents table)
+    ev_res = client.post("/api/v1/vision/events", json={
+        "plant_id": 1,
+        "event_type": "PROXIMITY",
+        "confidence": 0.88,
+        "gap_ratio": 0.05,
+        "detections": [{"class": "PERSON", "confidence": 0.88, "proximity_warning": True}],
+        "alarm_triggered": True,
+        "create_incident": False,
+    })
+    assert ev_res.status_code == 200
+    ev = ev_res.json()
+    assert ev["event_type"] == "PROXIMITY"
+    ev_id = ev["id"]
+
+    # 3. Verify and clean up test vision event + reset status
+    ver_res = client.post(f"/api/v1/vision/events/{ev_id}/verify", json={
+        "status": "VERIFIED",
+        "notes": "Automated test verification"
+    })
+    assert ver_res.status_code == 200
+    assert ver_res.json()["verification_status"] == "VERIFIED"
+
+    del_res = client.delete(f"/api/v1/vision/events/{ev_id}")
+    assert del_res.status_code == 200
+
+    # Reset live vision state back to standby
+    client.post("/api/v1/vision/status", json={
+        "plant_id": 1,
+        "camera_connected": False,
+        "alarm_active": False,
+        "fps": 0.0,
+        "detection_count": 0,
+    })

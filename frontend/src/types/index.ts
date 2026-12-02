@@ -301,4 +301,76 @@ export interface DashboardSummary {
     status: string;
     timestamp: string;
   }>;
+  vision_summary?: VisionStatus;
+}
+
+export interface VisionModelConfig {
+  key: 'FIRE' | 'PPE' | 'FALL' | 'PROXIMITY';
+  model_number: number;
+  name: string;
+  weights_file: string;
+  weights_present: boolean;
+  confidence_threshold: number;
+  gap_ratio_threshold?: number;
+  confirm_frames: number;
+  clear_frames: number;
+  output_folder: string;
+  normal_label: string;
+  alert_label: string;
+}
+
+export interface VisionStatus {
+  plant_id: number;
+  monitor_connected: boolean;
+  camera_connected: boolean;
+  alarm_active: boolean;
+  fps: number;
+  detection_count: number;
+  last_updated?: string | null;
+  fire: {
+    active: boolean;
+    status_text: string;
+    confidence: number;
+  };
+  ppe: {
+    violation_active: boolean;
+    status_text: string;
+    detections: Array<{ class: string; confidence: number; violation: boolean }>;
+  };
+  fall: {
+    active: boolean;
+    status_text: string;
+    confidence: number;
+    detections: Array<{ class: string; confidence: number; possible_fall: boolean }>;
+  };
+  proximity: {
+    active: boolean;
+    status_text: string;
+    closest_gap_ratio?: number | null;
+    gap_threshold: number;
+    detections: Array<{ class: string; confidence: number; proximity_warning: boolean }>;
+  };
+  models: VisionModelConfig[];
+  evidence_counts: Record<string, number>;
+  total_evidence_images: number;
+}
+
+export interface VisionAlertEvent {
+  id: number;
+  plant_id: number;
+  event_type: 'FIRE' | 'PPE' | 'FALL' | 'PROXIMITY' | 'MANUAL';
+  severity: string;
+  model_name: string;
+  status_label: string;
+  confidence: number;
+  gap_ratio?: number | null;
+  detections?: Array<Record<string, any>>;
+  image_filename?: string | null;
+  image_folder?: string | null;
+  image_url?: string | null;
+  alarm_triggered: boolean;
+  verification_status: 'PENDING' | 'VERIFIED' | 'FALSE_ALARM';
+  notes?: string | null;
+  created_at: string;
+  source?: 'DATABASE' | 'FILESYSTEM';
 }

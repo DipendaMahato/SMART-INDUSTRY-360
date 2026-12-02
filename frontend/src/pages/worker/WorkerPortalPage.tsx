@@ -34,14 +34,19 @@ export const WorkerPortalPage: React.FC = () => {
   const [incidentCategory, setIncidentCategory] = useState('HAZARDOUS_GAS');
   const [incidentDesc, setIncidentDesc] = useState('');
   const [activeAlerts, setActiveAlerts] = useState<any[]>([]);
+  const [visionStatus, setVisionStatus] = useState<any>(null);
 
   useEffect(() => {
     const loadData = async () => {
       try {
-        const z = await api.getZones(1);
+        const [z, a, vis] = await Promise.all([
+          api.getZones(1),
+          api.getAlerts(),
+          api.getVisionStatus(1).catch(() => null),
+        ]);
         setZones(z);
-        const a = await api.getAlerts();
         setActiveAlerts(a.filter((al) => al.delivery_status !== 'ACKNOWLEDGED'));
+        if (vis) setVisionStatus(vis);
       } catch (err) {
         console.error('Error loading worker portal data:', err);
       }
@@ -51,9 +56,13 @@ export const WorkerPortalPage: React.FC = () => {
     const unsubAlert = subscribe('ALERT_DISPATCHED', (payload) => {
       setActiveAlerts((prev) => [payload, ...prev]);
     });
+    const unsubVision = subscribe('VISION_STATUS_UPDATED', (payload) => {
+      setVisionStatus(payload);
+    });
 
     return () => {
       unsubAlert();
+      unsubVision();
     };
   }, [subscribe]);
 
@@ -248,6 +257,22 @@ export const WorkerPortalPage: React.FC = () => {
           </p>
         </div>
 
+        {/* Live YOLO11 Camera Safety Alert */}
+        {visionStatus?.alarm_active && (
+          <div className="p-3.5 rounded-xl bg-rose-950/80 border border-rose-600 text-rose-100 space-y-1.5 animate-pulse shadow-lg">
+            <div className="text-xs font-black uppercase tracking-wider flex items-center gap-1.5 text-rose-300">
+              <AlertTriangle className="w-4 h-4 text-rose-400" />
+              <span>AI Safety Camera Alarm Active</span>
+            </div>
+            <div className="text-[11px] font-mono space-y-0.5">
+              {visionStatus.fire?.active && <div>• {visionStatus.fire.status_text}</div>}
+              {visionStatus.ppe?.violation_active && <div>• {visionStatus.ppe.status_text}</div>}
+              {visionStatus.fall?.active && <div>• {visionStatus.fall.status_text}</div>}
+              {visionStatus.proximity?.active && <div>• {visionStatus.proximity.status_text}</div>}
+            </div>
+          </div>
+        )}
+
         {/* Active Emergency Broadcasts / Alerts */}
         {activeAlerts.length > 0 && (
           <div className="space-y-2">
@@ -299,10 +324,11 @@ export const WorkerPortalPage: React.FC = () => {
                 className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-slate-200 focus:outline-none focus:border-blue-500"
               >
                 <option value="HAZARDOUS_GAS">Hazardous Gas Odor / Leak</option>
-                <option value="FIRE_SMOKE">Smoke or Visible Sparking</option>
-                <option value="EQUIPMENT_ELECTRICAL_FAULT">Machine Jam or Electrical Arching</option>
+                <option value="FIRE_SMOKE">Fire / Smoke or Visible Sparking</option>
+                <option value="MISSING_PPE">PPE Compliance Violation</option>
                 <option value="WORKER_FALL_INJURY">Worker Slip / Fall / Injury</option>
-                <option value="RESTRICTED_ZONE_BREACH">Blocked Exit / Obstruction</option>
+                <option value="RESTRICTED_ZONE_BREACH">Forklift Proximity / Blocked Exit</option>
+                <option value="EQUIPMENT_ELECTRICAL_FAULT">Machine Jam or Electrical Arching</option>
               </select>
             </div>
 

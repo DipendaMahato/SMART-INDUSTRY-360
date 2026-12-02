@@ -17,9 +17,10 @@ import { LoginPage } from './pages/public/LoginPage';
 // Worker Mobile Portal
 import { WorkerPortalPage } from './pages/worker/WorkerPortalPage';
 
-// Command Center Pages (All 18 Modules)
+// Command Center Pages
 import { OverviewDashboardPage } from './pages/app/OverviewDashboardPage';
 import { LiveMonitoringPage } from './pages/app/LiveMonitoringPage';
+import { VisionMonitoringPage } from './pages/app/VisionMonitoringPage';
 import { EquipmentPage } from './pages/app/EquipmentPage';
 import { ReportsPage } from './pages/app/ReportsPage';
 
@@ -44,11 +45,16 @@ const AppLayout: React.FC = () => {
   const [simulatorOpen, setSimulatorOpen] = useState(false);
   const [criticalCount, setCriticalCount] = useState(0);
   const [unackedCount, setUnackedCount] = useState(0);
+  const [visionAlarmActive, setVisionAlarmActive] = useState(false);
   const [latestTitle, setLatestTitle] = useState<string | undefined>(undefined);
 
   const fetchAlertMetrics = async () => {
     try {
-      const incs = await api.getIncidents(selectedPlantId);
+      const [incs, alts, vis] = await Promise.all([
+        api.getIncidents(selectedPlantId),
+        api.getAlerts(),
+        api.getVisionStatus(selectedPlantId).catch(() => null),
+      ]);
       const criticals = incs.filter(
         (i) => i.severity === 'CRITICAL' && ['NEW', 'ACKNOWLEDGED', 'RESPONDING'].includes(i.status)
       );
@@ -59,8 +65,10 @@ const AppLayout: React.FC = () => {
         setLatestTitle(undefined);
       }
 
-      const alts = await api.getAlerts();
       setUnackedCount(alts.filter((a) => a.delivery_status !== 'ACKNOWLEDGED').length);
+      if (vis) {
+        setVisionAlarmActive(Boolean(vis.alarm_active));
+      }
     } catch (err) {
       // quiet
     }
@@ -72,6 +80,9 @@ const AppLayout: React.FC = () => {
     const unsubIncUp = subscribe('INCIDENT_UPDATED', () => fetchAlertMetrics());
     const unsubAlert = subscribe('ALERT_DISPATCHED', () => fetchAlertMetrics());
     const unsubAck = subscribe('ALERT_ACKNOWLEDGED', () => fetchAlertMetrics());
+    const unsubVis = subscribe('VISION_STATUS_UPDATED', (payload: any) => {
+      setVisionAlarmActive(Boolean(payload?.alarm_active));
+    });
 
     const timer = setInterval(fetchAlertMetrics, 6000);
     return () => {
@@ -79,6 +90,7 @@ const AppLayout: React.FC = () => {
       unsubIncUp();
       unsubAlert();
       unsubAck();
+      unsubVis();
       clearInterval(timer);
     };
   }, [selectedPlantId, subscribe]);
@@ -111,7 +123,7 @@ const AppLayout: React.FC = () => {
 
       {/* Body with Collapsible Sidebar & Content */}
       <div className="flex flex-1 overflow-hidden">
-        <AppSidebar criticalCount={criticalCount} alertCount={unackedCount} />
+        <AppSidebar criticalCount={criticalCount} alertCount={unackedCount} visionAlarmActive={visionAlarmActive} />
         <main className="flex-1 overflow-y-auto bg-slate-950 px-2">
           <Outlet context={{ plantId: selectedPlantId }} />
         </main>
@@ -153,6 +165,7 @@ export const App: React.FC = () => {
               <Route index element={<Navigate to="/app/overview" replace />} />
               <Route path="overview" element={<PlantRoute component={OverviewDashboardPage} />} />
               <Route path="monitoring" element={<PlantRoute component={LiveMonitoringPage} />} />
+              <Route path="vision" element={<PlantRoute component={VisionMonitoringPage} />} />
               <Route path="equipment" element={<PlantRoute component={EquipmentPage} />} />
               <Route path="reports" element={<PlantRoute component={ReportsPage} />} />
               <Route path="*" element={<Navigate to="/app/overview" replace />} />

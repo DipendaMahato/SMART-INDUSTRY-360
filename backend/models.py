@@ -270,3 +270,22 @@ class SystemSetting(Base):
     value = Column(Text, nullable=False)
     description = Column(String(255), nullable=True)
     updated_at = Column(DateTime, default=utcnow)
+
+class VisionAlertEvent(Base):
+    __tablename__ = "vision_alert_events"
+    id = Column(Integer, primary_key=True, index=True)
+    plant_id = Column(Integer, ForeignKey("plants.id"), nullable=False, default=1)
+    event_type = Column(String(30), nullable=False, index=True)  # FIRE, PPE, FALL, PROXIMITY, MANUAL
+    severity = Column(String(20), nullable=False, default="HIGH")  # CRITICAL, HIGH, MEDIUM, INFO
+    model_name = Column(String(100), nullable=False)
+    status_label = Column(String(120), nullable=False)
+    confidence = Column(Float, default=0.0)
+    gap_ratio = Column(Float, nullable=True)
+    detections_json = Column(Text, nullable=True)
+    image_filename = Column(String(255), nullable=True)
+    image_folder = Column(String(80), nullable=True)  # Fire_Alerts, PPE_Violations, Fall_Alerts, Proximity_Alerts, Manual_Screenshots
+    image_url = Column(String(300), nullable=True)
+    alarm_triggered = Column(Boolean, default=False)
+    verification_status = Column(String(30), default="PENDING")  # PENDING, VERIFIED, FALSE_ALARM
+    notes = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=utcnow, index=True)

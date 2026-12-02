@@ -150,4 +150,23 @@ export const api = {
       body: JSON.stringify({ scenario_type: scenarioType, zone_id: zoneId, plant_id: plantId, severity }),
     }),
   resetSimulation: () => request<any>('/simulator/reset', { method: 'POST' }),
+
+  // YOLO11 Integrated Vision Safety Monitoring
+  getVisionStatus: (plantId = 1) => request<any>(`/vision/status?plant_id=${plantId}`),
+  pushVisionStatus: (payload: any) =>
+    request<any>('/vision/status', { method: 'POST', body: JSON.stringify(payload) }),
+  getVisionEvents: (plantId = 1, eventType?: string) =>
+    request<any[]>(
+      `/vision/events?plant_id=${plantId}${eventType && eventType !== 'ALL' ? `&event_type=${eventType}` : ''}`
+    ),
+  recordVisionEvent: (payload: any) =>
+    request<any>('/vision/events', { method: 'POST', body: JSON.stringify(payload) }),
+  verifyVisionEvent: (id: number, status: 'VERIFIED' | 'FALSE_ALARM', notes?: string) =>
+    request<any>(`/vision/events/${id}/verify`, {
+      method: 'POST',
+      body: JSON.stringify({ status, notes }),
+    }),
+  deleteVisionEvent: (id: number) => request<any>(`/vision/events/${id}`, { method: 'DELETE' }),
+  clearAllVisionEvents: (plantId = 1) =>
+    request<any>(`/vision/events/clear-all?plant_id=${plantId}`, { method: 'DELETE' }),
 };
