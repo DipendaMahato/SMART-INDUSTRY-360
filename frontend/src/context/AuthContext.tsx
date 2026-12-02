@@ -15,6 +15,12 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
+export const UNIFIED_USER_CREDENTIALS = {
+  username: 'user',
+  pass: 'User@123',
+  title: 'Portal User',
+};
+
 export const ROLE_CREDENTIALS: Record<UserRole, { username: string; pass: string; title: string }> = {
   SUPER_ADMIN: { username: 'superadmin', pass: 'Admin@123', title: 'Super Administrator' },
   PLANT_ADMIN: { username: 'plantadmin', pass: 'Plant@123', title: 'Plant Operations Admin' },

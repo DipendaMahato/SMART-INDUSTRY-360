@@ -132,7 +132,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
                   ? 'text-blue-400'
                   : 'text-emerald-400'
               }`}>
-                {role === 'SUPER_ADMIN' ? 'SUPER ADMIN' : role === 'CONTROL_ROOM_OPERATOR' ? 'OPERATOR' : role || 'USER'}
+                {user?.username === 'user' ? 'PORTAL USER' : role === 'SUPER_ADMIN' ? 'SUPER ADMIN' : role === 'CONTROL_ROOM_OPERATOR' ? 'OPERATOR' : role || 'USER'}
               </div>
             </div>
             <ChevronDown className="w-3.5 h-3.5 text-slate-400" />

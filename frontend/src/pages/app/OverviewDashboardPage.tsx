@@ -170,11 +170,13 @@ export const OverviewDashboardPage: React.FC<{ plantId: number }> = ({ plantId }
                   ? 'bg-blue-950 text-blue-300 border-blue-700'
                   : 'bg-emerald-950 text-emerald-300 border-emerald-700'
               }`}>
-                {role?.replace(/_/g, ' ') || 'OPERATOR'}
+                {user?.username === 'user' ? 'PORTAL USER' : (role?.replace(/_/g, ' ') || 'USER')}
               </span>
             </div>
             <p className="text-xs text-slate-400 mt-0.5">
-              {role === 'SUPER_ADMIN'
+              {user?.username === 'user'
+                ? 'Unified Industrial Safety & Live Monitoring Session Active'
+                : role === 'SUPER_ADMIN'
                 ? 'Executive Command & Full Plant Governance · Root Authority Active'
                 : role === 'CONTROL_ROOM_OPERATOR'
                 ? 'Control Room Operations · Live SCADA Ingestion & Incident Response Active'

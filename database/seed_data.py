@@ -46,6 +46,7 @@ def seed_database(db: Session):
         ("maintenance", "maintenance@smartindustry360.com", "Maint@123", "Carlos Rodriguez", "MAINTENANCE_ENGINEER", plant1.id, "Reliability & Maintenance"),
         ("worker", "worker@smartindustry360.com", "Worker@123", "Alex Morgan", "WORKER", plant1.id, "Production Line Operations"),
         ("auditor", "auditor@smartindustry360.com", "Auditor@123", "Patricia Hayes", "READ_ONLY_AUDITOR", plant1.id, "External Compliance"),
+        ("user", "user@smartindustry360.com", "User@123", "Portal User", "CONTROL_ROOM_OPERATOR", plant1.id, "Plant Safety & Operations"),
     ]
 
     users = []

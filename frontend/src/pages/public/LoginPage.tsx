@@ -1,16 +1,13 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ShieldAlert, Lock, User, Key, ArrowRight, CheckCircle2, AlertCircle } from 'lucide-react';
-import { useAuth, ROLE_CREDENTIALS } from '../../context/AuthContext';
-import { UserRole } from '../../types';
-
-const ESSENTIAL_ROLES: UserRole[] = ['SUPER_ADMIN', 'CONTROL_ROOM_OPERATOR', 'WORKER'];
+import { ShieldAlert, Lock, User, Key, AlertCircle } from 'lucide-react';
+import { useAuth, UNIFIED_USER_CREDENTIALS } from '../../context/AuthContext';
 
 export const LoginPage: React.FC = () => {
-  const { login, quickLogin } = useAuth();
+  const { login } = useAuth();
   const navigate = useNavigate();
-  const [username, setUsername] = useState('operator');
-  const [password, setPassword] = useState('Operator@123');
+  const [username, setUsername] = useState(UNIFIED_USER_CREDENTIALS.username);
+  const [password, setPassword] = useState(UNIFIED_USER_CREDENTIALS.pass);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -32,18 +29,14 @@ export const LoginPage: React.FC = () => {
     }
   };
 
-  const handleRoleClick = async (roleKey: UserRole) => {
+  const handleUnifiedUserLogin = async () => {
     setError(null);
     setLoading(true);
     try {
-      const userRole = await quickLogin(roleKey);
-      if (userRole === 'WORKER' || roleKey === 'WORKER') {
-        navigate('/worker');
-      } else {
-        navigate('/app/overview');
-      }
+      await login(UNIFIED_USER_CREDENTIALS.username, UNIFIED_USER_CREDENTIALS.pass);
+      navigate('/app/overview');
     } catch (err: any) {
-      setError(err.message || 'Quick login failed.');
+      setError(err.message || 'Sign in failed.');
     } finally {
       setLoading(false);
     }
@@ -59,11 +52,11 @@ export const LoginPage: React.FC = () => {
           Industrial Safety Portal Sign In
         </h2>
         <p className="mt-2 text-xs text-slate-400">
-          Smart Industry 360 Enterprise Access & RBAC Command
+          Smart Industry 360 Unified Safety & Monitoring Access
         </p>
       </div>
 
-      <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-xl px-4">
+      <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-md px-4">
         <div className="bg-slate-900 border border-slate-800 py-8 px-6 sm:px-10 rounded-2xl shadow-2xl space-y-6">
           {error && (
             <div className="p-3.5 rounded-xl bg-rose-950/70 border border-rose-800 text-rose-300 text-xs flex items-center gap-2">
@@ -115,32 +108,29 @@ export const LoginPage: React.FC = () => {
             </button>
           </form>
 
-          {/* Quick Role Login Grid (3 Essential Roles) */}
+          {/* Single Unified Quick Sign-In Option */}
           <div className="pt-6 border-t border-slate-800 space-y-3">
             <div className="text-[11px] font-mono uppercase tracking-wider text-slate-400 text-center">
-              Quick Role Evaluation (1-Click Login)
+              Quick Portal Access (1-Click Sign In)
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-              {ESSENTIAL_ROLES.map((r) => {
-                const creds = ROLE_CREDENTIALS[r];
-                return (
-                  <button
-                    key={r}
-                    type="button"
-                    onClick={() => handleRoleClick(r)}
-                    disabled={loading}
-                    className="p-3 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-800 hover:border-blue-500/40 text-center transition-all text-xs disabled:opacity-50 group hover:shadow-lg hover:shadow-blue-950/40"
-                  >
-                    <div className="font-bold text-slate-200 group-hover:text-blue-400 transition-colors">
-                      {creds.title}
-                    </div>
-                    <div className="text-[11px] text-slate-400 font-mono mt-0.5">
-                      {creds.username}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
+            <button
+              type="button"
+              onClick={handleUnifiedUserLogin}
+              disabled={loading}
+              className="w-full p-3.5 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-800 hover:border-blue-500/40 text-center transition-all text-xs disabled:opacity-50 group hover:shadow-lg hover:shadow-blue-950/40 flex items-center justify-center gap-3"
+            >
+              <div className="w-8 h-8 rounded-lg bg-blue-600/20 border border-blue-500/30 flex items-center justify-center text-blue-400">
+                <User className="w-4 h-4" />
+              </div>
+              <div className="text-left">
+                <div className="font-bold text-slate-200 group-hover:text-blue-400 transition-colors">
+                  {UNIFIED_USER_CREDENTIALS.title}
+                </div>
+                <div className="text-[11px] text-slate-400 font-mono">
+                  {UNIFIED_USER_CREDENTIALS.username}
+                </div>
+              </div>
+            </button>
           </div>
         </div>
       </div>
