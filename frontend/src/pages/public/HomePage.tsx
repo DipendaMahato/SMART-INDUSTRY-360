@@ -44,26 +44,6 @@ export const HomePage: React.FC = () => {
               <span>Mobile Worker Portal & SOS</span>
             </Link>
           </div>
-
-          {/* Quick Metrics Bar */}
-          <div className="mt-16 grid grid-cols-2 md:grid-cols-4 gap-4 max-w-4xl mx-auto pt-8 border-t border-slate-800/80 text-left">
-            <div className="p-4 rounded-xl bg-slate-900/60 border border-slate-800">
-              <div className="text-2xl font-black font-mono text-emerald-400">&lt; 250 ms</div>
-              <div className="text-xs text-slate-400 font-medium">Local Fail-Safe Latency</div>
-            </div>
-            <div className="p-4 rounded-xl bg-slate-900/60 border border-slate-800">
-              <div className="text-2xl font-black font-mono text-blue-400">99.98 %</div>
-              <div className="text-xs text-slate-400 font-medium">Outbox Alert Delivery</div>
-            </div>
-            <div className="p-4 rounded-xl bg-slate-900/60 border border-slate-800">
-              <div className="text-2xl font-black font-mono text-purple-400">100 %</div>
-              <div className="text-xs text-slate-400 font-medium">Edge Store-and-Forward</div>
-            </div>
-            <div className="p-4 rounded-xl bg-slate-900/60 border border-slate-800">
-              <div className="text-2xl font-black font-mono text-amber-400">4 Models</div>
-              <div className="text-xs text-slate-400 font-medium">YOLO11 AI Vision Safety</div>
-            </div>
-          </div>
         </div>
       </section>
 
