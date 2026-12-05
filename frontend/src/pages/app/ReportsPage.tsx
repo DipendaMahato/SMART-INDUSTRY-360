@@ -79,109 +79,126 @@ export const ReportsPage: React.FC<{ plantId: number }> = ({ plantId }) => {
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto">
-      {/* ── Page Header ── */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-800">
-        <div className="flex items-center gap-3">
-          <div className="p-2.5 rounded-xl bg-blue-500/10 border border-blue-500/20 text-blue-400">
-            <FileBarChart className="w-6 h-6" />
+      {/* ── Page Header Banner ── */}
+      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-slate-900 via-slate-900/95 to-indigo-950/40 border border-slate-800/80 p-5 sm:p-6 shadow-xl animate-fade-up">
+        <div className="absolute -right-16 -top-16 w-52 h-52 rounded-full bg-indigo-500/10 blur-3xl pointer-events-none animate-float-slow" />
+        <div className="relative flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="flex items-center gap-3.5">
+            <div className="p-2.5 rounded-xl bg-blue-500/15 border border-blue-500/30 text-blue-400 shadow-lg">
+              <FileBarChart className="w-6 h-6" />
+            </div>
+            <div>
+              <h1 className="text-xl sm:text-2xl font-black tracking-tight text-white">
+                Safety &amp; Vision Evidence Reports
+              </h1>
+              <p className="text-xs sm:text-sm text-slate-400 mt-0.5">
+                Live YOLO11 detection evidence counts, Firebase RTDB camera events, and CSV export.
+              </p>
+            </div>
           </div>
-          <div>
-            <h1 className="text-xl sm:text-2xl font-black tracking-tight text-white">
-              Safety &amp; Vision Evidence Reports
-            </h1>
-            <p className="text-xs sm:text-sm text-slate-400 mt-0.5">
-              Live YOLO11 detection evidence counts, Firebase RTDB camera events, and CSV export.
-            </p>
+
+          <div className="flex items-center gap-2.5">
+            <button
+              onClick={() => fetchData(true)}
+              disabled={refreshing}
+              className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-950/80 border border-slate-700 text-slate-300 hover:text-white hover:border-blue-500/40 text-xs font-semibold transition-all shadow-sm disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin text-blue-400' : ''}`} />
+              <span className="hidden sm:inline">Refresh Data</span>
+            </button>
+
+            <a
+              href={api.getExportUrl(plantId)}
+              download
+              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white text-xs font-bold transition-all shadow-lg shadow-blue-900/35 hover:scale-[1.02]"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Export CSV</span>
+            </a>
+
+            <button
+              onClick={() => window.print()}
+              className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition-all border border-slate-700"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span>Print Report</span>
+            </button>
           </div>
-        </div>
-
-        <div className="flex items-center gap-2.5">
-          <button
-            onClick={() => fetchData(true)}
-            disabled={refreshing}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-slate-300 hover:text-white hover:border-slate-700 text-xs font-semibold transition-all shadow-sm disabled:opacity-50"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin text-blue-400' : ''}`} />
-            <span className="hidden sm:inline">Refresh Data</span>
-          </button>
-
-          <a
-            href={api.getExportUrl(plantId)}
-            download
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white text-xs font-bold transition-all shadow-lg shadow-blue-900/30"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>Export CSV</span>
-          </a>
-
-          <button
-            onClick={() => window.print()}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition-all border border-slate-700"
-          >
-            <Printer className="w-3.5 h-3.5" />
-            <span>Print Report</span>
-          </button>
         </div>
       </div>
 
       {/* ── Live Summary KPI Cards ── */}
       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
-        <div className="p-4 rounded-2xl bg-slate-900/90 border border-slate-800 shadow-lg space-y-1.5">
+        <div className="dashboard-card animate-fade-up p-5 rounded-2xl bg-gradient-to-br from-slate-900 to-slate-950/90 border border-slate-800 shadow-lg space-y-2.5">
+          <div className="absolute top-0 inset-x-0 h-0.5 bg-gradient-to-r from-blue-400 via-indigo-500 to-transparent" />
           <div className="flex items-center justify-between text-xs font-medium text-slate-400">
             <span className="uppercase tracking-wider font-mono text-[11px]">Evidence Captured</span>
-            <Camera className="w-4 h-4 text-blue-400" />
+            <div className="p-1.5 rounded-lg bg-blue-500/10 border border-blue-500/20 text-blue-400">
+              <Camera className="w-4 h-4" />
+            </div>
           </div>
-          <div className="text-3xl font-black font-mono text-white">{evidenceCounts.total}</div>
-          <div className="text-[11px] text-slate-400 font-mono">
-            {visionEvents.length} backend records
+          <div className="text-3xl font-black font-mono text-white tabular-nums">{evidenceCounts.total}</div>
+          <div className="text-[11px] text-slate-400 font-mono pt-1 border-t border-slate-800/70">
+            {visionEvents.length} verified records
           </div>
         </div>
 
-        <div className="p-4 rounded-2xl bg-slate-900/90 border border-slate-800 shadow-lg space-y-1.5">
+        <div
+          className={`dashboard-card animate-fade-up-1 p-5 rounded-2xl border shadow-lg space-y-2.5 ${
+            visionStatus?.alarm_active
+              ? 'bg-gradient-to-br from-rose-950/70 to-slate-900 border-rose-600/70 hazard-glow-red'
+              : 'bg-gradient-to-br from-slate-900 to-slate-950/90 border-slate-800'
+          }`}
+        >
+          <div className={`absolute top-0 inset-x-0 h-0.5 ${visionStatus?.camera_connected ? 'bg-gradient-to-r from-emerald-400 to-transparent' : 'bg-gradient-to-r from-slate-600 to-transparent'}`} />
           <div className="flex items-center justify-between text-xs font-medium text-slate-400">
             <span className="uppercase tracking-wider font-mono text-[11px]">Camera Stream</span>
-            {visionStatus?.alarm_active ? (
-              <Volume2 className="w-4 h-4 text-rose-400 animate-pulse" />
-            ) : (
-              <VolumeX className="w-4 h-4 text-emerald-400" />
-            )}
+            <div className={`p-1.5 rounded-lg border ${visionStatus?.alarm_active ? 'bg-rose-500/20 border-rose-500/40 text-rose-400' : 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400'}`}>
+              {visionStatus?.alarm_active ? <Volume2 className="w-4 h-4 animate-pulse" /> : <VolumeX className="w-4 h-4" />}
+            </div>
           </div>
-          <div className={`text-2xl font-black font-mono ${visionStatus?.camera_connected ? 'text-emerald-400' : 'text-slate-300'}`}>
+          <div className={`text-2xl font-black font-mono ${visionStatus?.camera_connected ? 'text-emerald-400' : 'text-white'}`}>
             {visionStatus?.camera_connected ? 'ONLINE' : 'STANDBY'}
           </div>
-          <div className="text-[11px] text-slate-400 font-mono">
-            Alarm: {visionStatus?.alarm_active ? 'ON' : 'OFF'}
+          <div className="text-[11px] text-slate-400 font-mono pt-1 border-t border-slate-800/70">
+            Alarm: <span className={visionStatus?.alarm_active ? 'text-rose-400 font-bold' : 'text-emerald-400'}>{visionStatus?.alarm_active ? 'ON' : 'OFF'}</span>
           </div>
         </div>
 
-        <div className="p-4 rounded-2xl bg-slate-900/90 border border-slate-800 shadow-lg space-y-1.5">
+        <div className="dashboard-card animate-fade-up-2 p-5 rounded-2xl bg-gradient-to-br from-slate-900 to-slate-950/90 border border-slate-800 shadow-lg space-y-2.5">
+          <div className="absolute top-0 inset-x-0 h-0.5 bg-gradient-to-r from-purple-400 via-fuchsia-500 to-transparent" />
           <div className="flex items-center justify-between text-xs font-medium text-slate-400">
             <span className="uppercase tracking-wider font-mono text-[11px]">RTDB Camera Events</span>
-            <Activity className="w-4 h-4 text-purple-400" />
+            <div className="p-1.5 rounded-lg bg-purple-500/10 border border-purple-500/20 text-purple-400">
+              <Activity className="w-4 h-4" />
+            </div>
           </div>
-          <div className="text-3xl font-black font-mono text-purple-400">{rtdbEvents.length}</div>
-          <div className="text-[11px] text-slate-400 font-mono">
+          <div className="text-3xl font-black font-mono text-purple-400 tabular-nums">{rtdbEvents.length}</div>
+          <div className="text-[11px] text-slate-400 font-mono pt-1 border-t border-slate-800/70">
             {activeEventsCount} currently active
           </div>
         </div>
 
-        <div className="p-4 rounded-2xl bg-slate-900/90 border border-slate-800 shadow-lg space-y-1.5">
+        <div className="dashboard-card animate-fade-up-3 p-5 rounded-2xl bg-gradient-to-br from-slate-900 to-slate-950/90 border border-slate-800 shadow-lg space-y-2.5">
+          <div className="absolute top-0 inset-x-0 h-0.5 bg-gradient-to-r from-cyan-400 via-sky-500 to-transparent" />
           <div className="flex items-center justify-between text-xs font-medium text-slate-400">
             <span className="uppercase tracking-wider font-mono text-[11px]">Live Throughput</span>
-            <Gauge className="w-4 h-4 text-cyan-400" />
+            <div className="p-1.5 rounded-lg bg-cyan-500/10 border border-cyan-500/20 text-cyan-400">
+              <Gauge className="w-4 h-4" />
+            </div>
           </div>
-          <div className="text-3xl font-black font-mono text-cyan-400">
+          <div className="text-3xl font-black font-mono text-cyan-400 tabular-nums">
             {(visionStatus?.fps ?? 0).toFixed(1)} <span className="text-sm text-slate-400">FPS</span>
           </div>
-          <div className="text-[11px] text-slate-400 font-mono">
-            Objects: {visionStatus?.detection_count ?? 0}
+          <div className="text-[11px] text-slate-400 font-mono pt-1 border-t border-slate-800/70">
+            Objects in Frame: {visionStatus?.detection_count ?? 0}
           </div>
         </div>
       </div>
 
       {/* ── YOLO11 Vision Safety Evidence & Alert Summary ── */}
-      <div className="p-5 rounded-2xl bg-slate-900 border border-slate-800 shadow-xl space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-800">
+      <div className="p-5 sm:p-6 rounded-2xl bg-slate-900/95 border border-slate-800 shadow-2xl animate-fade-up-4 space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-800">
           <div>
             <h3 className="text-sm font-bold text-white uppercase tracking-wider font-mono flex items-center gap-2">
               <Camera className="w-4 h-4 text-blue-400" />
@@ -193,7 +210,10 @@ export const ReportsPage: React.FC<{ plantId: number }> = ({ plantId }) => {
           </div>
           <div className="flex flex-wrap gap-2 text-[11px] font-mono">
             {['FIRE', 'PPE', 'FALL', 'PROXIMITY', 'MANUAL'].map((et) => (
-              <span key={et} className="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 text-slate-300">
+              <span
+                key={et}
+                className="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 hover:border-blue-500/40 text-slate-300 transition-colors"
+              >
                 {et}: <strong className="text-blue-400">{evidenceCounts.byType[et] ?? 0}</strong>
               </span>
             ))}
@@ -202,7 +222,7 @@ export const ReportsPage: React.FC<{ plantId: number }> = ({ plantId }) => {
 
         {/* Live Firebase RTDB Events Ledger */}
         {rtdbEvents.length > 0 && (
-          <div className="p-4 rounded-xl bg-slate-950/70 border border-slate-800 space-y-2">
+          <div className="p-4 rounded-xl bg-slate-950/80 border border-slate-800 space-y-3">
             <div className="text-[11px] font-mono uppercase tracking-wider text-blue-400 font-bold">
               Firebase RTDB Live Camera Events ({rtdbEvents.length})
             </div>
@@ -221,24 +241,24 @@ export const ReportsPage: React.FC<{ plantId: number }> = ({ plantId }) => {
                 </thead>
                 <tbody className="divide-y divide-slate-800/60">
                   {rtdbEvents.slice(0, 20).map((ev) => (
-                    <tr key={ev.id}>
-                      <td className="py-2 font-mono font-bold text-blue-400">{ev.type}</td>
-                      <td className="py-2 text-white font-medium">
+                    <tr key={ev.id} className="hover:bg-slate-800/30 transition-colors">
+                      <td className="py-2.5 font-mono font-bold text-blue-400">{ev.type}</td>
+                      <td className="py-2.5 text-white font-medium">
                         {ev.title || ev.type}
                         {ev.violations?.length ? ` (${ev.violations.join(', ')})` : ''}
                       </td>
-                      <td className="py-2 font-mono text-amber-300">{ev.severity || 'HIGH'}</td>
-                      <td className="py-2">
+                      <td className="py-2.5 font-mono text-amber-300">{ev.severity || 'HIGH'}</td>
+                      <td className="py-2.5">
                         <StatusBadge status={ev.status || 'ACTIVE'} />
                       </td>
-                      <td className="py-2 font-mono text-slate-300">
+                      <td className="py-2.5 font-mono text-slate-300">
                         {ev.confidence ? `${(ev.confidence * 100).toFixed(1)}%` : ''}
                         {ev.gap_ratio != null ? `Gap ${ev.gap_ratio}` : !ev.confidence ? '—' : ''}
                       </td>
-                      <td className="py-2 font-mono text-[11px] text-slate-400">
+                      <td className="py-2.5 font-mono text-[11px] text-slate-400">
                         {ev.started_at ? new Date(ev.started_at).toLocaleString() : '—'}
                       </td>
-                      <td className="py-2 font-mono text-[11px] text-slate-400">
+                      <td className="py-2.5 font-mono text-[11px] text-slate-400">
                         {ev.ended_at ? new Date(ev.ended_at).toLocaleString() : 'Ongoing'}
                       </td>
                     </tr>
@@ -266,13 +286,13 @@ export const ReportsPage: React.FC<{ plantId: number }> = ({ plantId }) => {
             <tbody className="divide-y divide-slate-800/60 font-sans">
               {visionEvents.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-8 text-center text-slate-500">
+                  <td colSpan={8} className="py-10 text-center text-slate-500">
                     No YOLO11 vision alert evidence captured yet.
                   </td>
                 </tr>
               ) : (
                 visionEvents.slice(0, 25).map((ev) => (
-                  <tr key={`${ev.id}-${ev.image_filename}`} className="hover:bg-slate-850/60 transition-colors">
+                  <tr key={`${ev.id}-${ev.image_filename}`} className="hover:bg-slate-800/35 transition-colors">
                     <td className="py-3 font-mono font-bold text-blue-400">{ev.event_type}</td>
                     <td className="py-3 text-slate-300">{ev.model_name}</td>
                     <td className="py-3 font-semibold text-white">{ev.status_label}</td>
