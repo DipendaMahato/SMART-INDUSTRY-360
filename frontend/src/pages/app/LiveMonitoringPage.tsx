@@ -1,24 +1,13 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   Activity,
   Radio,
-  Search,
-  Filter,
-  RefreshCw,
-  Battery,
   Wifi,
-  Sliders,
-  CheckCircle2,
+  WifiOff,
   AlertTriangle,
+  CheckCircle2,
   Clock,
-  Gauge,
-  Cpu,
-  Layers,
-  Sparkles,
-  Zap,
-  List,
-  LayoutGrid,
-  X,
+  RefreshCw,
   ShieldAlert,
   Camera,
   Flame,
@@ -27,12 +16,69 @@ import {
   Truck,
   Volume2,
   VolumeX,
+  Server,
+  DoorOpen,
+  Cpu,
 } from 'lucide-react';
 import { api } from '../../services/api';
-import { subscribe as subscribeFirebase } from '../../services/firebase';
-import { useWebSocket } from '../../context/WebSocketContext';
-import { StatusBadge } from '../../components/common/StatusBadge';
 import { Device, Telemetry, VisionStatus, RTDBEvent } from '../../types';
+import { useWebSocket } from '../../context/WebSocketContext';
+import { subscribe as subscribeFirebase, subscribeRecentEvents } from '../../services/firebase';
+import { StatusBadge } from '../../components/common/StatusBadge';
+
+interface RTDBZone {
+  id: number;
+  plant_id: number;
+  name: string;
+  code: string;
+  floor_level?: string;
+  zone_type?: string;
+  current_occupancy: number;
+  max_occupancy: number;
+  hazard_status: string;
+}
+
+interface RTDBEvacPlan {
+  id: number;
+  plant_id: number;
+  zone_id: number;
+  exit_door_id: string;
+  primary_route_name: string;
+  secondary_route_name?: string;
+  assembly_point_name: string;
+  is_blocked: boolean;
+}
+
+interface RTDBGateway {
+  gateway_id: string;
+  plant_id: number;
+  name: string;
+  ip_address?: string;
+  status: string;
+  broker_connected: boolean;
+  ping_latency_ms?: number;
+  packet_loss_percent?: number;
+  buffered_events_count?: number;
+  last_heartbeat_at?: string;
+}
+
+interface RTDBAIModel {
+  id: number;
+  model_name: string;
+  model_type: string;
+  version: string;
+  status: string;
+  precision?: number;
+  recall?: number;
+  f1_score?: number;
+  latency_ms?: number;
+}
+
+const normalizeList = <T,>(payload: any): T[] => {
+  if (!payload) return [];
+  const raw = Array.isArray(payload) ? payload : Object.values(payload);
+  return raw.filter((item) => item != null) as T[];
+};
 
 export const LiveMonitoringPage: React.FC<{ plantId: number }> = ({ plantId }) => {
   const { subscribe } = useWebSocket();
@@ -40,10 +86,10 @@ export const LiveMonitoringPage: React.FC<{ plantId: number }> = ({ plantId }) =
   const [telemetryMap, setTelemetryMap] = useState<Record<string, Telemetry>>({});
   const [visionStatus, setVisionStatus] = useState<VisionStatus | null>(null);
   const [rtdbEvents, setRtdbEvents] = useState<RTDBEvent[]>([]);
-  const [searchTerm, setSearchTerm] = useState('');
-  const [statusFilter, setStatusFilter] = useState('ALL');
-  const [typeFilter, setTypeFilter] = useState('ALL');
-  const [viewMode, setViewMode] = useState<'GRID' | 'TABLE'>('GRID');
+  const [zones, setZones] = useState<RTDBZone[]>([]);
+  const [evacPlans, setEvacPlans] = useState<RTDBEvacPlan[]>([]);
+  const [gateways, setGateways] = useState<RTDBGateway[]>([]);
+  const [aiModels, setAiModels] = useState<RTDBAIModel[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -63,7 +109,7 @@ export const LiveMonitoringPage: React.FC<{ plantId: number }> = ({ plantId }) =
         }
       });
       setTelemetryMap(map);
-      if (vis) setVisionStatus(vis);
+      if (vis) setVisionStatus((prev) => prev || vis);
     } catch (err) {
       console.error('Failed to load telemetry data:', err);
     } finally {
@@ -73,208 +119,113 @@ export const LiveMonitoringPage: React.FC<{ plantId: number }> = ({ plantId }) =
   };
 
   useEffect(() => {
+    setVisionStatus(null);
     fetchMonitoringData();
 
     const unsubTel = subscribe('TELEMETRY_INGESTED', (t: Telemetry) => {
       setTelemetryMap((prev) => ({ ...prev, [t.device_id]: t }));
     });
     const unsubVisWs = subscribe('VISION_STATUS_UPDATED', (payload: VisionStatus) => {
-      setVisionStatus(payload);
+      if (!payload?.plant_id || Number(payload.plant_id) === Number(plantId)) {
+        setVisionStatus(payload);
+      }
     });
     const unsubVisFb = subscribeFirebase(`vision_status/plant_${plantId}`, (payload: any) => {
-      if (payload && typeof payload === 'object') {
-        setVisionStatus(payload as VisionStatus);
-      }
+      setVisionStatus(payload && typeof payload === 'object' ? (payload as VisionStatus) : null);
     });
-    const unsubEventsFb = subscribeFirebase('events', (payload: any) => {
-      if (payload && typeof payload === 'object') {
-        const list = Object.values(payload as Record<string, RTDBEvent>)
-          .filter((ev) => !ev?.plant_id || ev.plant_id === plantId)
-          .sort((a, b) => (b?.started_at_ms || 0) - (a?.started_at_ms || 0));
-        setRtdbEvents(list.slice(0, 10));
-      } else {
-        setRtdbEvents([]);
-      }
+    const unsubEventsFb = subscribeRecentEvents(
+      plantId,
+      (list) => setRtdbEvents(list.slice(0, 12) as RTDBEvent[]),
+      25
+    );
+    const unsubZones = subscribeFirebase('zones', (payload: any) => {
+      setZones(
+        normalizeList<RTDBZone>(payload)
+          .filter((z) => Number(z.plant_id) === Number(plantId))
+          .sort((a, b) => Number(a.id) - Number(b.id))
+      );
+    });
+    const unsubEvac = subscribeFirebase('evacuation_plans', (payload: any) => {
+      setEvacPlans(
+        normalizeList<RTDBEvacPlan>(payload)
+          .filter((p) => Number(p.plant_id) === Number(plantId))
+      );
+    });
+    const unsubGateways = subscribeFirebase('gateway_health', (payload: any) => {
+      setGateways(
+        normalizeList<RTDBGateway>(payload)
+          .filter((g) => Number(g.plant_id) === Number(plantId))
+      );
+    });
+    const unsubModels = subscribeFirebase('ai_models', (payload: any) => {
+      setAiModels(
+        normalizeList<RTDBAIModel>(payload)
+          .sort((a, b) => Number(a.id) - Number(b.id))
+      );
     });
 
-    const interval = setInterval(() => fetchMonitoringData(false), 5000);
+    const interval = setInterval(() => fetchMonitoringData(false), 10000);
     return () => {
       unsubTel();
       unsubVisWs();
       unsubVisFb();
       unsubEventsFb();
+      unsubZones();
+      unsubEvac();
+      unsubGateways();
+      unsubModels();
       clearInterval(interval);
     };
   }, [plantId, subscribe]);
 
-  // Dynamically extract active device types present in the system
-  const availableTypes = Array.from(new Set(devices.map((d) => d.device_type))).filter(Boolean);
+  const evacByZoneId = useMemo(() => {
+    const map: Record<number, RTDBEvacPlan> = {};
+    evacPlans.forEach((p) => {
+      map[Number(p.zone_id)] = p;
+    });
+    return map;
+  }, [evacPlans]);
 
-  const formatTypeName = (type: string) => {
-    return type
-      .replace(/_/g, ' ')
-      .toLowerCase()
-      .replace(/\b\w/g, (c) => c.toUpperCase());
-  };
+  const visionModelsByNum = useMemo(() => {
+    const map: Record<number, any> = {};
+    (visionStatus?.models || []).forEach((m: any) => {
+      if (m.model_number != null) map[Number(m.model_number)] = m;
+    });
+    return map;
+  }, [visionStatus]);
 
-  const formatMetricName = (name: string) => {
-    return name
-      .replace(/_/g, ' ')
-      .toUpperCase();
-  };
-
-  // KPI Calculations
-  const totalNodes = devices.length;
-  let nominalCount = 0;
-  let warningCount = 0;
-  let criticalCount = 0;
-
-  devices.forEach((dev) => {
-    const telem = telemetryMap[dev.device_id];
-    const status = telem ? telem.status : dev.connection_status;
-    if (status === 'CRITICAL') criticalCount++;
-    else if (status === 'WARNING') warningCount++;
-    else nominalCount++;
-  });
-
-  const filteredDevices = devices.filter((d) => {
-    const matchesSearch =
-      d.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      d.device_id.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      `zone ${d.zone_id}`.toLowerCase().includes(searchTerm.toLowerCase());
-
-    const telem = telemetryMap[d.device_id];
-    const status = telem ? telem.status : d.connection_status;
-    const matchesStatus =
-      statusFilter === 'ALL' ||
-      (statusFilter === 'NORMAL' && (status === 'NORMAL' || status === 'ONLINE')) ||
-      status === statusFilter;
-
-    const matchesType = typeFilter === 'ALL' || d.device_type === typeFilter;
-    return matchesSearch && matchesStatus && matchesType;
-  });
+  const lastVisionTs = visionStatus?.last_updated || (visionStatus as any)?.last_update;
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto">
       {/* ── Page Header ── */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-800">
-        <div>
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400">
-              <Activity className="w-6 h-6" />
-            </div>
-            <div>
-              <h1 className="text-xl sm:text-2xl font-black tracking-tight text-white flex items-center gap-2">
-                Live Industrial Telemetry & Sensor Nodes
-                <span className="flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                  LIVE STREAM
-                </span>
-              </h1>
-              <p className="text-xs sm:text-sm text-slate-400 mt-0.5">
-                Real-time multi-sensor telemetry, threshold compliance monitoring, and hardware signal fidelity.
-              </p>
-            </div>
+        <div className="flex items-center gap-3">
+          <div className="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400">
+            <Activity className="w-6 h-6" />
+          </div>
+          <div>
+            <h1 className="text-xl sm:text-2xl font-black tracking-tight text-white flex items-center gap-2">
+              Live Safety &amp; Vision Monitoring
+              <span className="flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                FIREBASE RTDB
+              </span>
+            </h1>
+            <p className="text-xs sm:text-sm text-slate-400 mt-0.5">
+              Real-time 4-model YOLO11 camera inference, zone occupancy, evacuation routes, and edge gateway health.
+            </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2.5">
-          <button
-            onClick={() => fetchMonitoringData(true)}
-            disabled={refreshing}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-slate-300 hover:text-white hover:border-slate-700 text-xs font-semibold transition-all shadow-sm disabled:opacity-50"
-            title="Refresh Telemetry Stream"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin text-emerald-400' : ''}`} />
-            <span className="hidden sm:inline">Refresh Feeds</span>
-          </button>
-
-          {/* View Toggle */}
-          <div className="flex p-1 bg-slate-900 border border-slate-800 rounded-xl">
-            <button
-              onClick={() => setViewMode('GRID')}
-              className={`p-1.5 rounded-lg text-xs font-semibold transition-all ${
-                viewMode === 'GRID'
-                  ? 'bg-blue-600 text-white shadow-sm'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-              title="Grid View"
-            >
-              <LayoutGrid className="w-4 h-4" />
-            </button>
-            <button
-              onClick={() => setViewMode('TABLE')}
-              className={`p-1.5 rounded-lg text-xs font-semibold transition-all ${
-                viewMode === 'TABLE'
-                  ? 'bg-blue-600 text-white shadow-sm'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-              title="Dense Table View"
-            >
-              <List className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* ── Operational Telemetry KPI Overview ── */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        {/* Total Nodes */}
-        <div className="p-4 rounded-2xl bg-slate-900/90 border border-slate-800 shadow-lg relative overflow-hidden">
-          <div className="flex items-center justify-between text-xs font-medium text-slate-400 mb-1.5">
-            <span className="uppercase tracking-wider font-mono text-[11px]">Active Nodes</span>
-            <Radio className="w-4 h-4 text-blue-400" />
-          </div>
-          <div className="text-3xl font-black font-mono text-white">
-            {totalNodes}
-          </div>
-          <div className="text-[11px] text-slate-400 mt-1 flex items-center gap-1.5">
-            <span className={`w-1.5 h-1.5 rounded-full ${totalNodes > 0 ? 'bg-blue-400' : 'bg-slate-600'}`} />
-            <span>{totalNodes > 0 ? 'Telemetry polling active' : 'No IoT sensors registered'}</span>
-          </div>
-        </div>
-
-        {/* Nominal Nodes */}
-        <div className="p-4 rounded-2xl bg-slate-900/90 border border-slate-800 shadow-lg relative overflow-hidden">
-          <div className="flex items-center justify-between text-xs font-medium text-slate-400 mb-1.5">
-            <span className="uppercase tracking-wider font-mono text-[11px]">Normal Baseline</span>
-            <CheckCircle2 className={`w-4 h-4 ${nominalCount > 0 ? 'text-emerald-400' : 'text-slate-500'}`} />
-          </div>
-          <div className={`text-3xl font-black font-mono ${nominalCount > 0 ? 'text-emerald-400' : 'text-slate-400'}`}>
-            {nominalCount}
-          </div>
-          <div className="text-[11px] text-slate-400 mt-1">
-            {totalNodes > 0 ? 'Safe operating parameters' : 'Awaiting physical sensors'}
-          </div>
-        </div>
-
-        {/* Warnings */}
-        <div className="p-4 rounded-2xl bg-slate-900/90 border border-slate-800 shadow-lg relative overflow-hidden">
-          <div className="flex items-center justify-between text-xs font-medium text-slate-400 mb-1.5">
-            <span className="uppercase tracking-wider font-mono text-[11px]">Threshold Alerts</span>
-            <AlertTriangle className={`w-4 h-4 ${warningCount > 0 ? 'text-amber-400' : 'text-slate-500'}`} />
-          </div>
-          <div className={`text-3xl font-black font-mono ${warningCount > 0 ? 'text-amber-400' : 'text-slate-300'}`}>
-            {warningCount}
-          </div>
-          <div className="text-[11px] text-slate-400 mt-1">
-            {warningCount > 0 ? 'Approaching max limit' : totalNodes > 0 ? 'Zero active warnings' : 'No active sensor alerts'}
-          </div>
-        </div>
-
-        {/* Critical Breaches */}
-        <div className="p-4 rounded-2xl bg-slate-900/90 border border-slate-800 shadow-lg relative overflow-hidden">
-          <div className="flex items-center justify-between text-xs font-medium text-slate-400 mb-1.5">
-            <span className="uppercase tracking-wider font-mono text-[11px]">Critical Breaches</span>
-            <ShieldAlert className={`w-4 h-4 ${criticalCount > 0 ? 'text-rose-400' : 'text-slate-500'}`} />
-          </div>
-          <div className={`text-3xl font-black font-mono ${criticalCount > 0 ? 'text-rose-400' : 'text-slate-300'}`}>
-            {criticalCount}
-          </div>
-          <div className="text-[11px] text-slate-400 mt-1">
-            {criticalCount > 0 ? 'Hazard safety threshold triggered' : totalNodes > 0 ? 'All channels within limit' : 'No active sensor breaches'}
-          </div>
-        </div>
+        <button
+          onClick={() => fetchMonitoringData(true)}
+          disabled={refreshing}
+          className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-slate-300 hover:text-white hover:border-slate-700 text-xs font-semibold transition-all shadow-sm disabled:opacity-50 self-start lg:self-auto"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin text-emerald-400' : ''}`} />
+          <span>Refresh Stream</span>
+        </button>
       </div>
 
       {/* ── Live YOLO11 Integrated Vision Telemetry Stream (camera_1) ── */}
@@ -301,7 +252,7 @@ export const LiveMonitoringPage: React.FC<{ plantId: number }> = ({ plantId }) =
                 </span>
               </h2>
               <p className="text-[11px] text-slate-400 mt-0.5">
-                Firebase RTDB (vision_status/plant_{plantId}) · Fire, PPE Violations, Fallen-Person &amp; Worker-Forklift Proximity
+                Firebase RTDB (<code className="font-mono text-slate-300">vision_status/plant_{plantId}</code>) · Fire, PPE Violations, Fallen-Person &amp; Worker-Forklift Proximity
               </p>
             </div>
           </div>
@@ -360,7 +311,7 @@ export const LiveMonitoringPage: React.FC<{ plantId: number }> = ({ plantId }) =
                     <div className={`h-full rounded-full ${active ? 'bg-rose-500' : 'bg-emerald-500'}`} style={{ width: `${pct}%` }} />
                   </div>
                   <div className="flex justify-between text-[10px] font-mono text-slate-500">
-                    <span>Threshold: 30%</span>
+                    <span>Threshold: {Math.round((visionModelsByNum[1]?.confidence_threshold ?? 0.3) * 100)}%</span>
                     <span>Saved: {visionStatus?.evidence_counts?.FIRE ?? 0}</span>
                   </div>
                 </div>
@@ -398,7 +349,7 @@ export const LiveMonitoringPage: React.FC<{ plantId: number }> = ({ plantId }) =
                   )}
                 </div>
                 <div className="flex justify-between text-[10px] font-mono text-slate-500">
-                  <span>Threshold: 35%</span>
+                  <span>Threshold: {Math.round((visionModelsByNum[2]?.confidence_threshold ?? 0.35) * 100)}%</span>
                   <span>Saved: {visionStatus?.evidence_counts?.PPE ?? 0}</span>
                 </div>
               </div>
@@ -432,7 +383,7 @@ export const LiveMonitoringPage: React.FC<{ plantId: number }> = ({ plantId }) =
                     <div className={`h-full rounded-full ${active ? 'bg-rose-500' : 'bg-purple-500'}`} style={{ width: `${pct}%` }} />
                   </div>
                   <div className="flex justify-between text-[10px] font-mono text-slate-500">
-                    <span>Threshold: 35%</span>
+                    <span>Threshold: {Math.round((visionModelsByNum[3]?.confidence_threshold ?? 0.35) * 100)}%</span>
                     <span>Saved: {visionStatus?.evidence_counts?.FALL ?? 0}</span>
                   </div>
                 </div>
@@ -486,10 +437,10 @@ export const LiveMonitoringPage: React.FC<{ plantId: number }> = ({ plantId }) =
               </span>
             ))}
           </div>
-          {visionStatus?.last_updated && (
+          {lastVisionTs && (
             <span className="text-slate-500 flex items-center gap-1">
               <Clock className="w-3 h-3" />
-              Last Vision Sync: {new Date(visionStatus.last_updated).toLocaleTimeString()}
+              Last Vision Sync: {new Date(lastVisionTs).toLocaleTimeString()}
             </span>
           )}
         </div>
@@ -500,7 +451,7 @@ export const LiveMonitoringPage: React.FC<{ plantId: number }> = ({ plantId }) =
               Recent RTDB Camera Events ({rtdbEvents.length})
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
-              {rtdbEvents.slice(0, 6).map((ev) => (
+              {rtdbEvents.map((ev) => (
                 <div
                   key={ev.id}
                   className={`px-3 py-2 rounded-xl border text-xs flex items-center justify-between gap-2 ${
@@ -535,318 +486,206 @@ export const LiveMonitoringPage: React.FC<{ plantId: number }> = ({ plantId }) =
         )}
       </div>
 
-      {/* ── Search & Filter Controls ── */}
-      <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 shadow-xl flex flex-wrap items-center justify-between gap-3">
-        <div className="relative flex-1 min-w-[240px]">
-          <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Search sensor name, ID, or zone..."
-            className="w-full pl-9 pr-8 py-1.5 rounded-xl bg-slate-950 border border-slate-800 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-blue-500"
-          />
-          {searchTerm && (
-            <button
-              onClick={() => setSearchTerm('')}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-300"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          )}
-        </div>
-
-        <div className="flex items-center gap-2.5 text-xs">
-          <div className="flex items-center gap-1.5">
-            <Filter className="w-3.5 h-3.5 text-slate-400" />
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-800 text-slate-300 focus:outline-none focus:border-blue-500"
-            >
-              <option value="ALL">All Statuses</option>
-              <option value="NORMAL">Normal / Online</option>
-              <option value="WARNING">Warning</option>
-              <option value="CRITICAL">Critical</option>
-              <option value="OFFLINE">Offline</option>
-            </select>
-          </div>
-
-          <select
-            value={typeFilter}
-            onChange={(e) => setTypeFilter(e.target.value)}
-            className="px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-800 text-slate-300 focus:outline-none focus:border-blue-500"
-          >
-            <option value="ALL">All Sensor Types</option>
-            {availableTypes.map((t) => (
-              <option key={t} value={t}>
-                {formatTypeName(t)}
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
-
-      {/* ── Content: Grid View ── */}
-      {viewMode === 'GRID' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-          {devices.length === 0 ? (
-            <div className="col-span-full p-14 text-center rounded-2xl bg-slate-900/90 border border-slate-800 shadow-xl max-w-xl mx-auto">
-              <div className="w-14 h-14 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 flex items-center justify-center mx-auto mb-4">
-                <Radio className="w-7 h-7" />
-              </div>
-              <h3 className="text-base font-bold text-white">No Sensor Nodes Registered</h3>
-              <p className="text-xs text-slate-400 mt-1.5 max-w-sm mx-auto leading-relaxed">
-                All placeholder devices have been removed. Register physical industrial IoT sensors (ESP32 / MQTT) via the <code className="font-mono text-slate-300">/api/v1/devices</code> API to monitor hardware telemetry alongside the live camera stream above.
+      {/* ── Live YOLO11 AI Model Pipeline Registry (ai_models & vision_status.models) ── */}
+      {aiModels.length > 0 && (
+        <div className="p-5 rounded-2xl bg-slate-900 border border-slate-800 shadow-xl space-y-4">
+          <div className="flex items-center justify-between pb-3 border-b border-slate-800">
+            <div>
+              <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                <Cpu className="w-4 h-4 text-blue-400" />
+                Active YOLO11 Model Weights &amp; Telemetry ({aiModels.length})
+              </h3>
+              <p className="text-[11px] text-slate-400 mt-0.5">
+                Live model registry synchronized from Firebase RTDB <code className="font-mono text-slate-300">ai_models</code>
               </p>
             </div>
-          ) : filteredDevices.length === 0 ? (
-            <div className="col-span-full p-12 text-center rounded-2xl bg-slate-900 border border-slate-800">
-              <Radio className="w-10 h-10 text-slate-600 mx-auto mb-3" />
-              <h3 className="text-sm font-bold text-slate-300">No telemetry nodes match your filter</h3>
-              <p className="text-xs text-slate-500 mt-1">Try broadening your search query or status filter.</p>
-            </div>
-          ) : (
-            filteredDevices.map((dev) => {
-              const telem = telemetryMap[dev.device_id];
-              const status = telem ? telem.status : dev.connection_status;
+          </div>
 
-              // Calculate threshold percentage
-              let thresholdPct = 0;
-              if (telem && telem.max_threshold) {
-                thresholdPct = Math.min(Math.round((telem.metric_value / telem.max_threshold) * 100), 100);
-              }
-
-              const isCritical = status === 'CRITICAL';
-              const isWarning = status === 'WARNING';
-
-              const valueColor = isCritical
-                ? 'text-rose-400'
-                : isWarning
-                ? 'text-amber-400'
-                : 'text-white';
-
-              const cardBorder = isCritical
-                ? 'border-rose-600/80 shadow-rose-950/40 bg-rose-950/20'
-                : isWarning
-                ? 'border-amber-600/70 shadow-amber-950/20 bg-amber-950/15'
-                : 'border-slate-800 hover:border-slate-700 bg-slate-900/90';
-
-              const progressColor = isCritical
-                ? 'bg-rose-500'
-                : isWarning
-                ? 'bg-amber-500'
-                : 'bg-emerald-500';
-
-              // WiFi signal evaluation
-              const wifiStrength =
-                dev.signal_strength_dbm > -65
-                  ? 'text-emerald-400'
-                  : dev.signal_strength_dbm > -75
-                  ? 'text-blue-400'
-                  : 'text-amber-400';
-
-              // Battery evaluation
-              const batteryColor =
-                dev.battery_percentage > 70
-                  ? 'text-emerald-400'
-                  : dev.battery_percentage > 30
-                  ? 'text-blue-400'
-                  : 'text-rose-400';
-
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+            {aiModels.map((m) => {
+              const cfg = visionModelsByNum[Number(m.id)];
               return (
-                <div
-                  key={dev.id}
-                  className={`p-5 rounded-2xl border transition-all duration-300 shadow-xl space-y-4 flex flex-col justify-between ${cardBorder}`}
-                >
-                  <div className="space-y-3.5">
-                    {/* Header */}
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-blue-500/10 text-blue-400 border border-blue-500/20">
-                            {dev.device_id}
-                          </span>
-                          <span className="text-[11px] font-semibold text-slate-400">
-                            Zone {dev.zone_id}
-                          </span>
-                        </div>
-                        <h3 className="font-bold text-white text-sm mt-1.5 leading-snug">
-                          {dev.name}
-                        </h3>
-                        <div className="text-[11px] text-slate-400 mt-0.5">
-                          {formatTypeName(dev.device_type)}
-                        </div>
-                      </div>
-                      <StatusBadge status={status} pulse={isCritical} />
-                    </div>
-
-                    {/* Primary Measurement Card */}
-                    <div className="p-4 rounded-xl bg-slate-950/80 border border-slate-800/80 space-y-2.5">
-                      <div className="flex items-center justify-between text-[11px] font-mono text-slate-400 uppercase tracking-wider">
-                        <span>{telem ? formatMetricName(telem.metric_name) : 'SENSOR READING'}</span>
-                        {telem && telem.quality_score != null && (
-                          <span className="text-emerald-400 font-semibold flex items-center gap-1">
-                            <CheckCircle2 className="w-3 h-3" />
-                            Fidelity: {(telem.quality_score * 100).toFixed(0)}%
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="flex items-baseline justify-between">
-                        <div className={`text-3xl font-black font-mono tracking-tight ${valueColor}`}>
-                          {telem ? (
-                            <>
-                              <span>{telem.metric_value}</span>
-                              <span className="text-xs font-normal text-slate-400 ml-1.5 font-sans">
-                                {telem.unit}
-                              </span>
-                            </>
-                          ) : (
-                            <span className="text-xs text-slate-500 font-sans font-normal">
-                              Listening on MQTT stream...
-                            </span>
-                          )}
-                        </div>
-
-                        {telem && telem.max_threshold && (
-                          <div className="text-right text-[11px] font-mono text-slate-400">
-                            <div className="text-slate-500 text-[10px] uppercase">Threshold Limit</div>
-                            <div className="font-bold text-slate-200">
-                              &lt; {telem.max_threshold} {telem.unit}
-                            </div>
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Threshold Progress Gauge */}
-                      {telem && telem.max_threshold && (
-                        <div className="space-y-1 pt-1">
-                          <div className="w-full h-1.5 rounded-full bg-slate-850 overflow-hidden">
-                            <div
-                              className={`h-full rounded-full transition-all duration-500 ${progressColor}`}
-                              style={{ width: `${thresholdPct}%` }}
-                            />
-                          </div>
-                          <div className="flex justify-between text-[10px] font-mono text-slate-500">
-                            <span>0 {telem.unit}</span>
-                            <span className={isCritical ? 'text-rose-400 font-bold' : isWarning ? 'text-amber-400' : 'text-slate-400'}>
-                              {thresholdPct}% of Safe Operating Limit
-                            </span>
-                            <span>{telem.max_threshold} {telem.unit}</span>
-                          </div>
-                        </div>
-                      )}
-                    </div>
+                <div key={m.id} className="p-4 rounded-xl bg-slate-950/75 border border-slate-800 space-y-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-blue-500/10 text-blue-300 border border-blue-500/20 font-bold">
+                      MODEL #{m.id}
+                    </span>
+                    <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
+                      m.status === 'ACTIVE'
+                        ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/25'
+                        : 'bg-slate-800 text-slate-400'
+                    }`}>
+                      {m.status}
+                    </span>
                   </div>
-
-                  {/* Footer Hardware & Wireless Health */}
-                  <div className="pt-2.5 border-t border-slate-800/80 flex items-center justify-between text-[11px] font-mono text-slate-400">
-                    <div className="flex items-center gap-3">
-                      <div className={`flex items-center gap-1 ${wifiStrength}`} title="Signal RSSI">
-                        <Wifi className="w-3.5 h-3.5" />
-                        <span>{dev.signal_strength_dbm} dBm</span>
-                      </div>
-                      <div className={`flex items-center gap-1 ${batteryColor}`} title="Battery Reserve">
-                        <Battery className="w-3.5 h-3.5" />
-                        <span>{dev.battery_percentage}%</span>
-                      </div>
+                  <div className="text-xs font-bold text-white leading-snug">{m.model_name}</div>
+                  {cfg?.weights_file && (
+                    <div className="text-[10px] font-mono text-slate-400 flex items-center justify-between">
+                      <span className="truncate">{cfg.weights_file}</span>
+                      <span className={cfg.weights_present ? 'text-emerald-400' : 'text-amber-400'}>
+                        {cfg.weights_present ? 'LOADED' : 'MISSING'}
+                      </span>
                     </div>
-
-                    <div className="flex items-center gap-1 text-slate-500 text-[10px]" title="Last Transmission">
-                      <Clock className="w-3 h-3 text-slate-500" />
-                      <span>{new Date(dev.last_seen_at).toLocaleTimeString()}</span>
+                  )}
+                  <div className="grid grid-cols-3 gap-1.5 pt-2 border-t border-slate-800/80 text-center font-mono text-[10px]">
+                    <div className="p-1.5 rounded bg-slate-900 border border-slate-800">
+                      <div className="text-slate-500">F1</div>
+                      <div className="font-bold text-white">{m.f1_score != null ? `${(m.f1_score * 100).toFixed(1)}%` : '—'}</div>
+                    </div>
+                    <div className="p-1.5 rounded bg-slate-900 border border-slate-800">
+                      <div className="text-slate-500">PREC</div>
+                      <div className="font-bold text-emerald-400">{m.precision != null ? `${(m.precision * 100).toFixed(1)}%` : '—'}</div>
+                    </div>
+                    <div className="p-1.5 rounded bg-slate-900 border border-slate-800">
+                      <div className="text-slate-500">LAT</div>
+                      <div className="font-bold text-blue-400">{m.latency_ms != null ? `${m.latency_ms}ms` : '—'}</div>
                     </div>
                   </div>
                 </div>
               );
-            })
-          )}
+            })}
+          </div>
         </div>
       )}
 
-      {/* ── Content: Table View ── */}
-      {viewMode === 'TABLE' && (
-        <div className="p-5 rounded-2xl bg-slate-900 border border-slate-800 shadow-xl overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead>
-              <tr className="border-b border-slate-800 text-slate-400 font-mono text-[11px] uppercase tracking-wider">
-                <th className="pb-3 font-semibold">Sensor ID</th>
-                <th className="pb-3 font-semibold">Device Name</th>
-                <th className="pb-3 font-semibold">Zone</th>
-                <th className="pb-3 font-semibold">Sensor Type</th>
-                <th className="pb-3 font-semibold">Current Value</th>
-                <th className="pb-3 font-semibold">Threshold Limit</th>
-                <th className="pb-3 font-semibold">Health Status</th>
-                <th className="pb-3 font-semibold">Signal</th>
-                <th className="pb-3 font-semibold">Battery</th>
-                <th className="pb-3 font-semibold">Last Seen</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-800/60 font-sans">
-              {filteredDevices.length === 0 ? (
-                <tr>
-                  <td colSpan={10} className="py-12 text-center">
-                    <Radio className="w-10 h-10 text-slate-600 mx-auto mb-3" />
-                    <div className="text-sm font-bold text-slate-200">
-                      {devices.length === 0 ? 'No Sensor Nodes Registered' : 'No matching sensor nodes found'}
-                    </div>
-                    <div className="text-xs text-slate-500 mt-1">
-                      {devices.length === 0
-                        ? 'Register your real plant sensors on the Devices page to start live monitoring.'
-                        : 'Try adjusting your search or filter criteria.'}
-                    </div>
-                  </td>
-                </tr>
-              ) : (
-                filteredDevices.map((dev) => {
-                  const telem = telemetryMap[dev.device_id];
-                  const status = telem ? telem.status : dev.connection_status;
+      {/* ── Live Zones & Edge Gateway Telemetry (zones + evacuation_plans + gateway_health) ── */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div className="lg:col-span-2 p-5 rounded-2xl bg-slate-900 border border-slate-800 shadow-xl space-y-4">
+          <div className="flex items-center justify-between pb-3 border-b border-slate-800">
+            <h3 className="text-sm font-bold text-white flex items-center gap-2">
+              <DoorOpen className="w-4 h-4 text-purple-400" />
+              Live Zone Telemetry &amp; Evacuation Routes ({zones.length})
+            </h3>
+            <span className="text-[11px] font-mono text-slate-400">
+              Firebase <code className="text-slate-300">zones</code>
+            </span>
+          </div>
 
-                  return (
-                    <tr key={dev.id} className="hover:bg-slate-850/60 transition-colors">
-                      <td className="py-3 font-mono font-bold text-blue-400">
-                        {dev.device_id}
-                      </td>
-                      <td className="py-3 font-semibold text-white">
-                        {dev.name}
-                      </td>
-                      <td className="py-3 font-mono text-slate-400">
-                        Zone {dev.zone_id}
-                      </td>
-                      <td className="py-3 text-slate-300">
-                        {formatTypeName(dev.device_type)}
-                      </td>
-                      <td className="py-3 font-mono font-bold">
-                        {telem ? (
-                          <span className={status === 'CRITICAL' ? 'text-rose-400' : status === 'WARNING' ? 'text-amber-400' : 'text-white'}>
-                            {telem.metric_value} {telem.unit}
-                          </span>
-                        ) : (
-                          <span className="text-slate-500">—</span>
-                        )}
-                      </td>
-                      <td className="py-3 font-mono text-slate-400">
-                        {telem && telem.max_threshold ? `< ${telem.max_threshold} ${telem.unit}` : 'N/A'}
-                      </td>
-                      <td className="py-3">
-                        <StatusBadge status={status} />
-                      </td>
-                      <td className="py-3 font-mono text-slate-300">
-                        {dev.signal_strength_dbm} dBm
-                      </td>
-                      <td className="py-3 font-mono text-slate-300">
-                        {dev.battery_percentage}%
-                      </td>
-                      <td className="py-3 font-mono text-slate-400 text-[11px]">
-                        {new Date(dev.last_seen_at).toLocaleTimeString()}
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
+          {zones.length === 0 ? (
+            <div className="py-8 text-center text-xs text-slate-500">
+              No zone records configured for Plant #{plantId}.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-slate-800 text-slate-400 font-mono text-[11px] uppercase">
+                    <th className="pb-2.5">Zone</th>
+                    <th className="pb-2.5">Floor / Type</th>
+                    <th className="pb-2.5">Occupancy</th>
+                    <th className="pb-2.5">Exit &amp; Muster Point</th>
+                    <th className="pb-2.5">Hazard</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800/60">
+                  {zones.map((z) => {
+                    const plan = evacByZoneId[z.id];
+                    return (
+                      <tr key={z.id} className="hover:bg-slate-850/40">
+                        <td className="py-2.5">
+                          <div className="font-mono font-bold text-blue-300">{z.code}</div>
+                          <div className="text-white font-medium">{z.name}</div>
+                        </td>
+                        <td className="py-2.5 text-slate-400 font-mono text-[11px]">
+                          <div>{z.floor_level}</div>
+                          <div className="text-slate-500">{z.zone_type}</div>
+                        </td>
+                        <td className="py-2.5 font-mono text-slate-200">
+                          {z.current_occupancy} / {z.max_occupancy}
+                        </td>
+                        <td className="py-2.5 font-mono text-[11px] text-slate-300">
+                          {plan ? (
+                            <>
+                              <div>{plan.exit_door_id} ({plan.is_blocked ? 'BLOCKED' : 'CLEAR'})</div>
+                              <div className="text-slate-500 truncate max-w-[200px]">{plan.primary_route_name}</div>
+                            </>
+                          ) : '—'}
+                        </td>
+                        <td className="py-2.5">
+                          <StatusBadge status={z.hazard_status} />
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+
+        <div className="p-5 rounded-2xl bg-slate-900 border border-slate-800 shadow-xl space-y-4">
+          <div className="pb-3 border-b border-slate-800">
+            <h3 className="text-sm font-bold text-white flex items-center gap-2">
+              <Server className="w-4 h-4 text-cyan-400" />
+              Edge Gateway Status ({gateways.length})
+            </h3>
+            <p className="text-[11px] text-slate-400 mt-0.5">
+              Firebase <code className="text-slate-300">gateway_health</code>
+            </p>
+          </div>
+          {gateways.length === 0 ? (
+            <div className="py-8 text-center text-xs text-slate-500">
+              No edge gateways configured for Plant #{plantId}.
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {gateways.map((gw) => (
+                <div key={gw.gateway_id} className="p-4 rounded-xl bg-slate-950/75 border border-slate-800 space-y-2.5 text-xs font-mono">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-cyan-300">{gw.gateway_id}</span>
+                    <StatusBadge status={gw.status} />
+                  </div>
+                  <div className="text-white font-sans font-semibold">{gw.name}</div>
+                  <div className="grid grid-cols-2 gap-2 text-[11px] pt-1">
+                    <div className="text-slate-400">IP: <span className="text-slate-200">{gw.ip_address || '—'}</span></div>
+                    <div className="text-slate-400">Ping: <span className="text-emerald-400">{gw.ping_latency_ms ?? 0}ms</span></div>
+                    <div className="text-slate-400">Broker: <span className={gw.broker_connected ? 'text-emerald-400' : 'text-rose-400'}>{gw.broker_connected ? 'ON' : 'OFF'}</span></div>
+                    <div className="text-slate-400">Buffer: <span className="text-slate-200">{gw.buffered_events_count ?? 0}</span></div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* ── Optional Physical IoT Sensor Nodes (only rendered when sensors exist) ── */}
+      {devices.length > 0 && (
+        <div className="p-5 rounded-2xl bg-slate-900 border border-slate-800 shadow-xl space-y-4">
+          <div className="flex items-center justify-between pb-3 border-b border-slate-800">
+            <h3 className="text-sm font-bold text-white flex items-center gap-2">
+              <Radio className="w-4 h-4 text-emerald-400" />
+              Physical IoT Sensor Nodes ({devices.length})
+            </h3>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {devices.map((dev) => {
+              const telem = telemetryMap[dev.device_id];
+              const isOffline = dev.connection_status === 'OFFLINE';
+              const displayStatus = telem?.status || dev.connection_status;
+              return (
+                <div key={dev.device_id} className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono text-xs text-slate-400">{dev.device_id}</span>
+                    {isOffline ? <WifiOff className="w-4 h-4 text-rose-400" /> : <Wifi className="w-4 h-4 text-emerald-400" />}
+                  </div>
+                  <div className="text-sm font-bold text-white">{dev.name}</div>
+                  <div className="flex items-center justify-between pt-1">
+                    <StatusBadge status={displayStatus} />
+                    <span className="font-mono text-sm font-black text-blue-400">
+                      {telem ? `${telem.metric_value} ${telem.unit}` : 'Awaiting reading'}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {loading && devices.length === 0 && zones.length === 0 && (
+        <div className="text-center text-xs font-mono text-slate-500 py-6">
+          Synchronizing Firebase RTDB monitoring feeds...
         </div>
       )}
     </div>

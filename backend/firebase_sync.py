@@ -11,7 +11,7 @@ import json
 import datetime
 import logging
 from sqlalchemy.orm import Session
-from backend.firebase_admin import is_firebase_enabled, writeData, deleteData
+from backend.firebase_admin import is_firebase_enabled, writeData, deleteData, readData
 from backend.models import (
     Plant,
     Zone,
@@ -197,6 +197,22 @@ def sync_database_to_firebase(db: Session, plant_id: int = 1) -> dict:
         }
         for m in db.query(AIModelMetadata).all()
     }
+    # Preserve extra runtime fields from FirebaseReporter if ai_models already exists
+    existing_ai_models = readData("ai_models")
+    if isinstance(existing_ai_models, dict):
+        for k, v in existing_ai_models.items():
+            if k in ai_models and isinstance(v, dict):
+                merged_model = dict(v)
+                merged_model.update(ai_models[k])
+                ai_models[k] = merged_model
+            elif k not in ai_models and isinstance(v, dict):
+                ai_models[k] = v
+    elif isinstance(existing_ai_models, list):
+        for idx, v in enumerate(existing_ai_models):
+            if isinstance(v, dict) and str(idx) in ai_models:
+                merged_model = dict(v)
+                merged_model.update(ai_models[str(idx)])
+                ai_models[str(idx)] = merged_model
     writeData("ai_models", ai_models)
 
     evacuation_plans = {
@@ -231,7 +247,7 @@ def sync_database_to_firebase(db: Session, plant_id: int = 1) -> dict:
     }
     writeData("gateway_health", gateways)
 
-    # 2. Vision Status & Events + Event Images
+    # 2. Vision Status & Events + Event Images (preserve live FirebaseReporter stream)
     vision_status = build_vision_status_payload(db, plant_id)
     writeData(f"vision_status/plant_{plant_id}", vision_status)
 
@@ -239,19 +255,23 @@ def sync_database_to_firebase(db: Session, plant_id: int = 1) -> dict:
     vision_events = {str(ev.id): build_vision_event_record(ev) for ev in vision_rows}
     writeData("vision_events", vision_events)
 
-    event_images = {
-        f"vis_{ev.id}": {
-            "event_id": f"vis_{ev.id}",
-            "plant_id": ev.plant_id,
-            "type": ev.event_type,
-            "image_filename": ev.image_filename,
-            "image_folder": ev.image_folder,
-            "image_url": ev.image_url,
-            "captured_at": ev.created_at,
-        }
-        for ev in vision_rows
-        if ev.image_filename
-    }
+    event_images = {}
+    existing_event_images = readData("event_images")
+    if isinstance(existing_event_images, dict):
+        for k, v in existing_event_images.items():
+            if not str(k).startswith("vis_") and isinstance(v, dict):
+                event_images[k] = v
+    for ev in vision_rows:
+        if ev.image_filename:
+            event_images[f"vis_{ev.id}"] = {
+                "event_id": f"vis_{ev.id}",
+                "plant_id": ev.plant_id,
+                "type": ev.event_type,
+                "image_filename": ev.image_filename,
+                "image_folder": ev.image_folder,
+                "image_url": ev.image_url,
+                "captured_at": ev.created_at,
+            }
     writeData("event_images", event_images)
 
     # 3. Incidents & Combined Public `events` Feed (indexed by started_at_ms, started_at, type, status, plant_id)
@@ -281,6 +301,11 @@ def sync_database_to_firebase(db: Session, plant_id: int = 1) -> dict:
     writeData("incidents", incidents)
 
     events = {}
+    existing_events = readData("events")
+    if isinstance(existing_events, dict):
+        for k, v in existing_events.items():
+            if not str(k).startswith("vis_") and not str(k).startswith("inc_") and isinstance(v, dict):
+                events[k] = v
     for ev in vision_rows:
         events[f"vis_{ev.id}"] = build_public_event_from_vision(ev)
     for inc in incident_rows:

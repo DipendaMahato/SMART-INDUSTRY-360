@@ -146,7 +146,8 @@ def _parse_iso_dt(value: str | None) -> datetime.datetime | None:
 def build_vision_status_payload(db: Session, plant_id: int = 1) -> dict:
     last_updated = _live_vision_state.get("last_updated")
     rtdb_live = readData(f"vision_status/plant_{plant_id}") if is_firebase_enabled() else None
-    rtdb_dt = _parse_iso_dt(rtdb_live.get("last_updated")) if isinstance(rtdb_live, dict) else None
+    rtdb_ts = rtdb_live.get("last_updated") or rtdb_live.get("last_update") if isinstance(rtdb_live, dict) else None
+    rtdb_dt = _parse_iso_dt(rtdb_ts) if rtdb_ts else None
 
     # Prefer direct FirebaseReporter RTDB state when newer than local memory
     use_rtdb = (

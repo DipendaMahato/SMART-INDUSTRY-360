@@ -22,6 +22,9 @@ import {
   get,
   remove,
   onValue,
+  query,
+  orderByChild,
+  limitToLast,
   type DataSnapshot,
   type Unsubscribe,
 } from "firebase/database";
@@ -90,6 +93,39 @@ export const subscribe = (
     }
   );
   return unsubscribe;
+};
+
+/**
+ * Subscribe to the most recent `events` ordered by `started_at_ms` index
+ * matching the `.indexOn: ["started_at_ms", ...]` RTDB security rule.
+ */
+export const subscribeRecentEvents = (
+  plantId: number,
+  callback: (events: any[]) => void,
+  limitCount = 50
+): Unsubscribe => {
+  const eventsQuery = query(
+    ref(db, "events"),
+    orderByChild("started_at_ms"),
+    limitToLast(limitCount)
+  );
+  return onValue(
+    eventsQuery,
+    (snapshot: DataSnapshot) => {
+      const val = snapshot.val();
+      if (!val || typeof val !== "object") {
+        callback([]);
+        return;
+      }
+      const list = Object.values(val as Record<string, any>)
+        .filter((ev) => !ev?.plant_id || Number(ev.plant_id) === Number(plantId))
+        .sort((a, b) => (b?.started_at_ms || 0) - (a?.started_at_ms || 0));
+      callback(list);
+    },
+    (error) => {
+      console.warn("Firebase subscribeRecentEvents warning:", error.message);
+    }
+  );
 };
 
 /**
