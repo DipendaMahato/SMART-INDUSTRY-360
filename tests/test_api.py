@@ -264,3 +264,7 @@ def test_firebase_status_and_snapshot():
     assert snap_data["enabled"] is True
     assert "plants" in snap_data["collections"]
     assert "vision_status" in snap_data["collections"]
+    assert "zones" in snap_data["collections"]
+    assert "ai_models" in snap_data["collections"]
+    assert "evacuation_plans" in snap_data["collections"]
+    assert "gateway_health" in snap_data["collections"]

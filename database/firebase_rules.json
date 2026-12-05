@@ -1,0 +1,25 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+
+    "vision_status":    { ".read": true },
+    "plants":           { ".read": true },
+    "zones":            { ".read": true },
+    "ai_models":        { ".read": true },
+    "evacuation_plans": { ".read": true },
+    "gateway_health":   { ".read": true },
+
+    "events": {
+      ".read": true,
+      ".indexOn": ["started_at_ms", "started_at", "type", "status", "plant_id"]
+    },
+
+    "event_images":    { ".read": "auth != null" },
+    "audit_logs":      { ".read": "auth != null", ".indexOn": ["timestamp", "action", "user_id"] },
+    "system_settings": { ".read": "auth != null" },
+    "incidents":       { ".read": "auth != null", ".indexOn": ["created_at", "status", "severity"] },
+    "vision_events":   { ".indexOn": ["created_at", "event_type"] },
+    "live_telemetry":  { ".indexOn": ["timestamp"] }
+  }
+}

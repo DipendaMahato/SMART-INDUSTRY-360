@@ -16,6 +16,7 @@ import {
   LogOut,
 } from 'lucide-react';
 import { api } from '../../services/api';
+import { subscribe as subscribeFirebase } from '../../services/firebase';
 import { useAuth } from '../../context/AuthContext';
 import { useWebSocket } from '../../context/WebSocketContext';
 import { StatusBadge } from '../../components/common/StatusBadge';
@@ -59,10 +60,16 @@ export const WorkerPortalPage: React.FC = () => {
     const unsubVision = subscribe('VISION_STATUS_UPDATED', (payload) => {
       setVisionStatus(payload);
     });
+    const unsubFbVision = subscribeFirebase('vision_status/plant_1', (payload: any) => {
+      if (payload && typeof payload === 'object') {
+        setVisionStatus(payload);
+      }
+    });
 
     return () => {
       unsubAlert();
       unsubVision();
+      unsubFbVision();
     };
   }, [subscribe]);
 

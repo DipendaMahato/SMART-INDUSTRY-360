@@ -93,6 +93,19 @@ async def trigger_worker_sos(
             "created_at": incident.created_at,
             "is_simulated": False,
         })
+        writeData(f"events/inc_{incident.incident_number}", {
+            "id": f"inc_{incident.incident_number}",
+            "source": "INCIDENT",
+            "incident_number": incident.incident_number,
+            "plant_id": zone.plant_id,
+            "zone_id": zone.id,
+            "type": "WORKER_SOS",
+            "status": "NEW",
+            "severity": "CRITICAL",
+            "title": incident.title,
+            "started_at": incident.created_at,
+            "started_at_ms": int(incident.created_at.timestamp() * 1000) if incident.created_at else 0,
+        })
         writeData(f"zones/{zone.id}/hazard_status", "EVACUATE")
     except Exception:
         pass

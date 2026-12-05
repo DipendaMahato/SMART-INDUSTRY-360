@@ -82,15 +82,12 @@ export const ReportsPage: React.FC<{ plantId: number }> = ({ plantId }) => {
 
   useEffect(() => {
     fetchData();
-    const unsubFbEvents = subscribeFirebase('vision_events', () => {
-      fetchData(false);
-    });
-    const unsubFbIncidents = subscribeFirebase('incidents', () => {
+    // Subscribe to `events` (public-read per RTDB rules) instead of restricted `incidents` / `vision_events`
+    const unsubFbEvents = subscribeFirebase('events', () => {
       fetchData(false);
     });
     return () => {
       unsubFbEvents();
-      unsubFbIncidents();
     };
   }, [plantId]);
 

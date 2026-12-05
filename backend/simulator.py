@@ -206,6 +206,19 @@ class IndustrialSimulator:
                 "created_at": incident.created_at.isoformat(),
                 "is_simulated": True,
             })
+            writeData(f"events/inc_{incident.incident_number}", {
+                "id": f"inc_{incident.incident_number}",
+                "source": "INCIDENT",
+                "incident_number": incident.incident_number,
+                "plant_id": incident.plant_id,
+                "zone_id": incident.zone_id,
+                "type": incident.category,
+                "status": incident.status,
+                "severity": incident.severity,
+                "title": incident.title,
+                "started_at": incident.created_at.isoformat(),
+                "started_at_ms": int(incident.created_at.timestamp() * 1000),
+            })
             writeData(f"zones/{incident.zone_id}/hazard_status", "EVACUATE")
         except Exception:
             pass

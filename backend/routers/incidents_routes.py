@@ -102,6 +102,30 @@ async def create_incident(
             "created_at": incident.created_at,
             "is_simulated": False,
         })
+        writeData(f"events/inc_{incident.incident_number}", {
+            "id": f"inc_{incident.incident_number}",
+            "source": "INCIDENT",
+            "incident_number": incident.incident_number,
+            "plant_id": incident.plant_id,
+            "zone_id": incident.zone_id,
+            "type": incident.category,
+            "status": incident.status,
+            "severity": incident.severity,
+            "title": incident.title,
+            "started_at": incident.created_at,
+            "started_at_ms": int(incident.created_at.timestamp() * 1000) if incident.created_at else 0,
+        })
+        writeData(f"audit_logs/{audit.id}", {
+            "id": audit.id,
+            "user_id": audit.user_id,
+            "username": audit.username,
+            "action": audit.action,
+            "entity_type": audit.entity_type,
+            "entity_id": audit.entity_id,
+            "details": audit.details,
+            "ip_address": audit.ip_address,
+            "timestamp": audit.timestamp,
+        })
     except Exception:
         pass
 
@@ -147,6 +171,7 @@ async def acknowledge_incident(
         writeData(f"incidents/{inc.incident_number}/status", inc.status)
         writeData(f"incidents/{inc.incident_number}/acknowledged_at", inc.acknowledged_at)
         writeData(f"incidents/{inc.incident_number}/assigned_operator_id", current_user.id)
+        writeData(f"events/inc_{inc.incident_number}/status", inc.status)
     except Exception:
         pass
 
@@ -211,6 +236,7 @@ async def transition_incident_lifecycle(
     # Sync transition to Firebase
     try:
         writeData(f"incidents/{inc.incident_number}/status", inc.status)
+        writeData(f"events/inc_{inc.incident_number}/status", inc.status)
         if inc.resolved_at:
             writeData(f"incidents/{inc.incident_number}/resolved_at", inc.resolved_at)
         if inc.resolution_notes:
@@ -235,7 +261,9 @@ def clear_all_incidents(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    inc_ids = [inc.id for inc in db.query(Incident).filter(Incident.plant_id == plant_id).all()]
+    incs = db.query(Incident).filter(Incident.plant_id == plant_id).all()
+    inc_ids = [inc.id for inc in incs]
+    inc_nums = [inc.incident_number for inc in incs]
     if inc_ids:
         db.query(Notification).filter(Notification.incident_id.in_(inc_ids)).delete(synchronize_session=False)
     del_count = db.query(Incident).filter(Incident.plant_id == plant_id).delete(synchronize_session=False)
@@ -255,6 +283,8 @@ def clear_all_incidents(
     try:
         writeData("incidents", {})
         writeData("notifications", {})
+        for num in inc_nums:
+            deleteData(f"events/inc_{num}")
     except Exception:
         pass
     return {"message": f"Successfully cleared {del_count} incidents"}
@@ -295,6 +325,7 @@ def delete_incident(
     db.commit()
     try:
         deleteData(f"incidents/{inc_num}")
+        deleteData(f"events/inc_{inc_num}")
         if active_in_zone == 0:
             writeData(f"zones/{zone_id}/hazard_status", "CLEAR")
     except Exception:

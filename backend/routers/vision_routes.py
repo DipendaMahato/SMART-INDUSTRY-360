@@ -341,6 +341,31 @@ async def record_vision_event(payload: VisionEventIngest, db: Session = Depends(
         "verification_status": ev.verification_status,
         "created_at": ev.created_at,
     })
+    writeData(f"events/vis_{ev.id}", {
+        "id": f"vis_{ev.id}",
+        "source": "VISION",
+        "plant_id": ev.plant_id,
+        "type": ev.event_type,
+        "status": ev.verification_status,
+        "severity": ev.severity,
+        "title": ev.status_label,
+        "model_name": ev.model_name,
+        "confidence": ev.confidence,
+        "gap_ratio": ev.gap_ratio,
+        "alarm_triggered": ev.alarm_triggered,
+        "started_at": ev.created_at,
+        "started_at_ms": int(ev.created_at.timestamp() * 1000) if ev.created_at else 0,
+    })
+    if ev.image_filename:
+        writeData(f"event_images/vis_{ev.id}", {
+            "event_id": f"vis_{ev.id}",
+            "plant_id": ev.plant_id,
+            "type": ev.event_type,
+            "image_filename": ev.image_filename,
+            "image_folder": ev.image_folder,
+            "image_url": ev.image_url,
+            "captured_at": ev.created_at,
+        })
     writeData(f"vision_status/plant_{payload.plant_id}", build_vision_status_payload(db, payload.plant_id))
 
     await ws_manager.broadcast("VISION_EVENT_RECORDED", {
@@ -472,6 +497,7 @@ async def verify_vision_event(
     db.refresh(ev)
 
     writeData(f"vision_events/{ev.id}/verification_status", ev.verification_status)
+    writeData(f"events/vis_{ev.id}/status", ev.verification_status)
     if ev.notes:
         writeData(f"vision_events/{ev.id}/notes", ev.notes)
 
@@ -484,9 +510,13 @@ async def verify_vision_event(
 
 @router.delete("/events/clear-all")
 def clear_all_vision_events(plant_id: int = Query(default=1), db: Session = Depends(get_db)):
+    ids = [row.id for row in db.query(VisionAlertEvent).filter(VisionAlertEvent.plant_id == plant_id).all()]
     deleted = db.query(VisionAlertEvent).filter(VisionAlertEvent.plant_id == plant_id).delete(synchronize_session=False)
     db.commit()
     writeData("vision_events", {})
+    for eid in ids:
+        deleteData(f"events/vis_{eid}")
+        deleteData(f"event_images/vis_{eid}")
     return {"message": f"Cleared {deleted} vision event records"}
 
 
@@ -498,4 +528,6 @@ def delete_vision_event(event_id: int, db: Session = Depends(get_db)):
     db.delete(ev)
     db.commit()
     deleteData(f"vision_events/{event_id}")
+    deleteData(f"events/vis_{event_id}")
+    deleteData(f"event_images/vis_{event_id}")
     return {"message": f"Vision event #{event_id} deleted"}
