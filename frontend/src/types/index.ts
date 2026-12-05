@@ -321,6 +321,7 @@ export interface VisionModelConfig {
 
 export interface VisionStatus {
   plant_id: number;
+  device_id?: string;
   monitor_connected: boolean;
   camera_connected: boolean;
   alarm_active: boolean;
@@ -335,24 +336,43 @@ export interface VisionStatus {
   ppe: {
     violation_active: boolean;
     status_text: string;
-    detections: Array<{ class: string; confidence: number; violation: boolean }>;
+    violations?: string[];
+    detections?: Array<{ class: string; confidence: number; violation: boolean }>;
   };
   fall: {
     active: boolean;
     status_text: string;
     confidence: number;
-    detections: Array<{ class: string; confidence: number; possible_fall: boolean }>;
+    detections?: Array<{ class: string; confidence: number; possible_fall: boolean }>;
   };
   proximity: {
     active: boolean;
     status_text: string;
     closest_gap_ratio?: number | null;
     gap_threshold: number;
-    detections: Array<{ class: string; confidence: number; proximity_warning: boolean }>;
+    detections?: Array<{ class: string; confidence: number; proximity_warning: boolean }>;
   };
-  models: VisionModelConfig[];
-  evidence_counts: Record<string, number>;
-  total_evidence_images: number;
+  models?: VisionModelConfig[];
+  evidence_counts?: Record<string, number>;
+  total_evidence_images?: number;
+}
+
+export interface RTDBEvent {
+  id: string;
+  source?: string;
+  plant_id: number;
+  device_id?: string;
+  type: string;
+  status: string;
+  severity?: string;
+  title?: string;
+  confidence?: number;
+  gap_ratio?: number;
+  violations?: string[];
+  started_at?: string;
+  started_at_ms?: number;
+  ended_at?: string | null;
+  ended_at_ms?: number | null;
 }
 
 export interface VisionAlertEvent {

@@ -28,6 +28,8 @@ export const ReportsPage: React.FC<{ plantId: number }> = ({ plantId }) => {
   const [metrics, setMetrics] = useState<any>(null);
   const [incidents, setIncidents] = useState<Incident[]>([]);
   const [visionEvents, setVisionEvents] = useState<VisionAlertEvent[]>([]);
+  const [rtdbEvents, setRtdbEvents] = useState<any[]>([]);
+  const [rtdbEvidenceCounts, setRtdbEvidenceCounts] = useState<Record<string, number>>({});
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -82,12 +84,26 @@ export const ReportsPage: React.FC<{ plantId: number }> = ({ plantId }) => {
 
   useEffect(() => {
     fetchData();
-    // Subscribe to `events` (public-read per RTDB rules) instead of restricted `incidents` / `vision_events`
-    const unsubFbEvents = subscribeFirebase('events', () => {
+    // Subscribe to public-read Firebase RTDB paths (`events` & `vision_status`)
+    const unsubFbEvents = subscribeFirebase('events', (payload: any) => {
+      if (payload && typeof payload === 'object') {
+        const list = Object.values(payload as Record<string, any>)
+          .filter((ev) => !ev?.plant_id || ev.plant_id === plantId)
+          .sort((a, b) => (b?.started_at_ms || 0) - (a?.started_at_ms || 0));
+        setRtdbEvents(list);
+      } else {
+        setRtdbEvents([]);
+      }
       fetchData(false);
+    });
+    const unsubFbStatus = subscribeFirebase(`vision_status/plant_${plantId}`, (payload: any) => {
+      if (payload && typeof payload === 'object' && payload.evidence_counts) {
+        setRtdbEvidenceCounts(payload.evidence_counts);
+      }
     });
     return () => {
       unsubFbEvents();
+      unsubFbStatus();
     };
   }, [plantId]);
 
@@ -513,13 +529,68 @@ export const ReportsPage: React.FC<{ plantId: number }> = ({ plantId }) => {
             </p>
           </div>
           <div className="flex flex-wrap gap-2 text-[11px] font-mono">
-            {['FIRE', 'PPE', 'FALL', 'PROXIMITY', 'MANUAL'].map((et) => (
-              <span key={et} className="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 text-slate-300">
-                {et}: <strong className="text-blue-400">{metrics?.vision_metrics?.by_event_type?.[et] ?? 0}</strong>
-              </span>
-            ))}
+            {['FIRE', 'PPE', 'FALL', 'PROXIMITY', 'MANUAL'].map((et) => {
+              const cnt = Math.max(
+                metrics?.vision_metrics?.by_event_type?.[et] ?? 0,
+                rtdbEvidenceCounts?.[et] ?? 0
+              );
+              return (
+                <span key={et} className="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 text-slate-300">
+                  {et}: <strong className="text-blue-400">{cnt}</strong>
+                </span>
+              );
+            })}
           </div>
         </div>
+
+        {/* Live Firebase RTDB Events Ledger */}
+        {rtdbEvents.length > 0 && (
+          <div className="p-4 rounded-xl bg-slate-950/70 border border-slate-800 space-y-2">
+            <div className="text-[11px] font-mono uppercase tracking-wider text-blue-400 font-bold">
+              Firebase RTDB Live Camera Events ({rtdbEvents.length})
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-slate-800 text-slate-400 font-mono text-[11px] uppercase">
+                    <th className="pb-2">Type</th>
+                    <th className="pb-2">Title</th>
+                    <th className="pb-2">Severity</th>
+                    <th className="pb-2">Status</th>
+                    <th className="pb-2">Confidence / Gap</th>
+                    <th className="pb-2">Started</th>
+                    <th className="pb-2">Ended</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800/60">
+                  {rtdbEvents.slice(0, 20).map((ev) => (
+                    <tr key={ev.id}>
+                      <td className="py-2 font-mono font-bold text-blue-400">{ev.type}</td>
+                      <td className="py-2 text-white font-medium">
+                        {ev.title || ev.type}
+                        {ev.violations?.length ? ` (${ev.violations.join(', ')})` : ''}
+                      </td>
+                      <td className="py-2 font-mono text-amber-300">{ev.severity || 'HIGH'}</td>
+                      <td className="py-2">
+                        <StatusBadge status={ev.status || 'ACTIVE'} />
+                      </td>
+                      <td className="py-2 font-mono text-slate-300">
+                        {ev.confidence ? `${(ev.confidence * 100).toFixed(1)}%` : ''}
+                        {ev.gap_ratio != null ? `Gap ${ev.gap_ratio}` : (!ev.confidence ? '—' : '')}
+                      </td>
+                      <td className="py-2 font-mono text-[11px] text-slate-400">
+                        {ev.started_at ? new Date(ev.started_at).toLocaleString() : '—'}
+                      </td>
+                      <td className="py-2 font-mono text-[11px] text-slate-400">
+                        {ev.ended_at ? new Date(ev.ended_at).toLocaleString() : 'Ongoing'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
 
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">

@@ -14,7 +14,7 @@ from backend.schemas import (
 )
 from backend.websocket_manager import ws_manager
 from backend.notifications_engine import notification_engine
-from backend.firebase_admin import writeData, deleteData
+from backend.firebase_admin import writeData, deleteData, readData, is_firebase_enabled
 
 router = APIRouter(prefix="/vision", tags=["YOLO11 Vision Safety Monitoring"])
 
@@ -84,6 +84,7 @@ MODEL_DEFINITIONS = [
 # In-memory live vision monitor state updated by vision_safety_monitor.py
 _live_vision_state: dict = {
     "plant_id": 1,
+    "device_id": "camera_1",
     "camera_connected": False,
     "alarm_active": False,
     "fps": 0.0,
@@ -91,6 +92,7 @@ _live_vision_state: dict = {
     "fire_active": False,
     "fire_confidence": 0.0,
     "ppe_violation_active": False,
+    "ppe_violations": [],
     "ppe_detections": [],
     "fall_active": False,
     "fall_confidence": 0.0,
@@ -129,23 +131,76 @@ def _get_model_configs_with_weights() -> list[dict]:
     return configs
 
 
+def _parse_iso_dt(value: str | None) -> datetime.datetime | None:
+    if not value:
+        return None
+    try:
+        dt = datetime.datetime.fromisoformat(value)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=datetime.timezone.utc)
+        return dt
+    except Exception:
+        return None
+
+
 def build_vision_status_payload(db: Session, plant_id: int = 1) -> dict:
     last_updated = _live_vision_state.get("last_updated")
-    monitor_connected = False
-    if last_updated is not None:
-        age_sec = (utcnow() - last_updated).total_seconds()
-        monitor_connected = age_sec <= 10.0
+    rtdb_live = readData(f"vision_status/plant_{plant_id}") if is_firebase_enabled() else None
+    rtdb_dt = _parse_iso_dt(rtdb_live.get("last_updated")) if isinstance(rtdb_live, dict) else None
 
-    # If stale, report monitor/camera offline while keeping saved evidence counts intact
-    camera_connected = bool(_live_vision_state["camera_connected"]) if monitor_connected else False
-    alarm_active = bool(_live_vision_state["alarm_active"]) if monitor_connected else False
-    fps = float(_live_vision_state["fps"]) if monitor_connected else 0.0
-    detection_count = int(_live_vision_state["detection_count"]) if monitor_connected else 0
+    # Prefer direct FirebaseReporter RTDB state when newer than local memory
+    use_rtdb = (
+        isinstance(rtdb_live, dict)
+        and rtdb_dt is not None
+        and (last_updated is None or rtdb_dt > last_updated)
+    )
 
-    fire_active = bool(_live_vision_state["fire_active"]) if monitor_connected else False
-    ppe_active = bool(_live_vision_state["ppe_violation_active"]) if monitor_connected else False
-    fall_active = bool(_live_vision_state["fall_active"]) if monitor_connected else False
-    proximity_active = bool(_live_vision_state["proximity_active"]) if monitor_connected else False
+    if use_rtdb:
+        age_sec = (utcnow() - rtdb_dt).total_seconds()
+        monitor_connected = bool(rtdb_live.get("monitor_connected", False)) and age_sec <= 12.0
+        camera_connected = bool(rtdb_live.get("camera_connected", False)) if monitor_connected else False
+        alarm_active = bool(rtdb_live.get("alarm_active", False)) if monitor_connected else False
+        fps = float(rtdb_live.get("fps", 0.0)) if monitor_connected else 0.0
+        detection_count = int(rtdb_live.get("detection_count", 0)) if monitor_connected else 0
+
+        fire_raw = rtdb_live.get("fire") or {}
+        ppe_raw = rtdb_live.get("ppe") or {}
+        fall_raw = rtdb_live.get("fall") or {}
+        prox_raw = rtdb_live.get("proximity") or {}
+
+        fire_active = bool(fire_raw.get("active", False)) if monitor_connected else False
+        fire_conf = float(fire_raw.get("confidence", 0.0)) if monitor_connected else 0.0
+        ppe_active = bool(ppe_raw.get("violation_active", False)) if monitor_connected else False
+        ppe_violations = ppe_raw.get("violations", []) if monitor_connected else []
+        fall_active = bool(fall_raw.get("active", False)) if monitor_connected else False
+        fall_conf = float(fall_raw.get("confidence", 0.0)) if monitor_connected else 0.0
+        proximity_active = bool(prox_raw.get("active", False)) if monitor_connected else False
+        closest_gap = prox_raw.get("closest_gap_ratio") if monitor_connected else None
+        effective_last_updated = rtdb_dt.isoformat()
+        device_id = rtdb_live.get("device_id", "camera_1")
+        rtdb_ev_counts = rtdb_live.get("evidence_counts") or {}
+    else:
+        monitor_connected = False
+        if last_updated is not None:
+            age_sec = (utcnow() - last_updated).total_seconds()
+            monitor_connected = age_sec <= 12.0
+
+        camera_connected = bool(_live_vision_state["camera_connected"]) if monitor_connected else False
+        alarm_active = bool(_live_vision_state["alarm_active"]) if monitor_connected else False
+        fps = float(_live_vision_state["fps"]) if monitor_connected else 0.0
+        detection_count = int(_live_vision_state["detection_count"]) if monitor_connected else 0
+
+        fire_active = bool(_live_vision_state["fire_active"]) if monitor_connected else False
+        fire_conf = float(_live_vision_state["fire_confidence"]) if monitor_connected else 0.0
+        ppe_active = bool(_live_vision_state["ppe_violation_active"]) if monitor_connected else False
+        ppe_violations = _live_vision_state.get("ppe_violations", []) if monitor_connected else []
+        fall_active = bool(_live_vision_state["fall_active"]) if monitor_connected else False
+        fall_conf = float(_live_vision_state["fall_confidence"]) if monitor_connected else 0.0
+        proximity_active = bool(_live_vision_state["proximity_active"]) if monitor_connected else False
+        closest_gap = _live_vision_state["closest_gap_ratio"] if monitor_connected else None
+        effective_last_updated = last_updated.isoformat() if last_updated else None
+        device_id = _live_vision_state.get("device_id", "camera_1")
+        rtdb_ev_counts = {}
 
     db_counts = {
         et: db.query(VisionAlertEvent).filter(
@@ -156,40 +211,42 @@ def build_vision_status_payload(db: Session, plant_id: int = 1) -> dict:
     }
     disk_counts = _get_folder_counts()
     evidence_counts = {
-        et: max(db_counts.get(et, 0), disk_counts.get(et, 0))
+        et: max(db_counts.get(et, 0), disk_counts.get(et, 0), int(rtdb_ev_counts.get(et, 0) or 0))
         for et in EVENT_FOLDER_MAP
     }
 
     return {
         "plant_id": plant_id,
+        "device_id": device_id,
         "monitor_connected": monitor_connected,
         "camera_connected": camera_connected,
         "alarm_active": alarm_active,
         "fps": round(fps, 1),
         "detection_count": detection_count,
-        "last_updated": last_updated.isoformat() if last_updated else None,
+        "last_updated": effective_last_updated,
         "fire": {
             "active": fire_active,
             "status_text": "FIRE: DETECTED" if fire_active else "FIRE: NORMAL",
-            "confidence": round(float(_live_vision_state["fire_confidence"]) if monitor_connected else 0.0, 4),
+            "confidence": round(fire_conf, 4),
         },
         "ppe": {
             "violation_active": ppe_active,
             "status_text": "PPE: VIOLATION" if ppe_active else "PPE: NO VIOLATION CLASS DETECTED",
-            "detections": _live_vision_state["ppe_detections"] if monitor_connected else [],
+            "violations": ppe_violations,
+            "detections": _live_vision_state["ppe_detections"] if (monitor_connected and not use_rtdb) else [],
         },
         "fall": {
             "active": fall_active,
             "status_text": "FALL: POSSIBLE FALL DETECTED" if fall_active else "FALL: NORMAL",
-            "confidence": round(float(_live_vision_state["fall_confidence"]) if monitor_connected else 0.0, 4),
-            "detections": _live_vision_state["fall_detections"] if monitor_connected else [],
+            "confidence": round(fall_conf, 4),
+            "detections": _live_vision_state["fall_detections"] if (monitor_connected and not use_rtdb) else [],
         },
         "proximity": {
             "active": proximity_active,
             "status_text": "PROXIMITY: WORKER-FORKLIFT RISK" if proximity_active else "PROXIMITY: NO VISUAL RISK",
-            "closest_gap_ratio": _live_vision_state["closest_gap_ratio"] if monitor_connected else None,
+            "closest_gap_ratio": closest_gap,
             "gap_threshold": 0.08,
-            "detections": _live_vision_state["proximity_detections"] if monitor_connected else [],
+            "detections": _live_vision_state["proximity_detections"] if (monitor_connected and not use_rtdb) else [],
         },
         "models": _get_model_configs_with_weights(),
         "evidence_counts": evidence_counts,
@@ -206,6 +263,7 @@ def get_vision_status(plant_id: int = Query(default=1), db: Session = Depends(ge
 async def update_vision_status(payload: VisionStatusIngest, db: Session = Depends(get_db)):
     _live_vision_state.update({
         "plant_id": payload.plant_id,
+        "device_id": payload.device_id,
         "camera_connected": payload.camera_connected,
         "alarm_active": payload.alarm_active,
         "fps": payload.fps,
@@ -213,6 +271,7 @@ async def update_vision_status(payload: VisionStatusIngest, db: Session = Depend
         "fire_active": payload.fire_active,
         "fire_confidence": payload.fire_confidence,
         "ppe_violation_active": payload.ppe_violation_active,
+        "ppe_violations": payload.ppe_violations,
         "ppe_detections": payload.ppe_detections,
         "fall_active": payload.fall_active,
         "fall_confidence": payload.fall_confidence,

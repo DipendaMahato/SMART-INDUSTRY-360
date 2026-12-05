@@ -371,6 +371,7 @@ class SimulationInjectPayload(BaseModel):
 
 class VisionStatusIngest(BaseModel):
     plant_id: int = 1
+    device_id: str = "camera_1"
     camera_connected: bool = True
     alarm_active: bool = False
     fps: float = 0.0
@@ -378,6 +379,7 @@ class VisionStatusIngest(BaseModel):
     fire_active: bool = False
     fire_confidence: float = 0.0
     ppe_violation_active: bool = False
+    ppe_violations: list[str] = []
     ppe_detections: list[dict] = []
     fall_active: bool = False
     fall_confidence: float = 0.0

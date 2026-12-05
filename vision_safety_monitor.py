@@ -1,6 +1,6 @@
 # =====================================================================
 # SMART INDUSTRY 360
-# INTEGRATED INDUSTRIAL SAFETY MONITORING SYSTEM
+# INTEGRATED INDUSTRIAL SAFETY MONITORING SYSTEM + FIREBASE REALTIME DB
 #
 # MODEL 1 : YOLO11 FIRE DETECTION
 # MODEL 2 : YOLO11 PPE DETECTION
@@ -9,36 +9,31 @@
 #
 # CAMERA  : Laptop Webcam
 # DISPLAY : OpenCV
-# ALERT   : Windows Sound Alarm + Real-Time Web Dashboard Sync
+# ALERT   : Windows Sound Alarm
+# CLOUD   : Firebase Realtime Database -> vision_status/plant_1
 #
-# FEATURES:
-# 1. Simultaneous fire, PPE, fall and worker-forklift detection
-# 2. Real-time bounding boxes and confidence
-# 3. Fire emergency sound alarm
-# 4. PPE violation and possible-fall sound alarms
-# 5. Automatic evidence image saving
-# 6. Continuous camera monitoring
-# 7. Automatic camera reconnection
-# 8. Live FPS and system status
-# 9. Manual screenshot and shutdown
-# 10. Fall-event evidence image saving
-# 11. Live Smart Industry 360 Web Dashboard telemetry & evidence sync
+# REQUIRED FILES (same folder as this script):
+#   firebase_manager.py
+#   best.pt, SmartIndustry360_PPE_Best.pt,
+#   SmartIndustry360_Fall_Best.pt, SmartIndustry360_Proximity_Best.pt
+#   <your firebase service-account>.json
+#
+# Controls: Q = quit, S = manual screenshot
 # =====================================================================
 
-import os
-import json
-import queue
-import urllib.request
-import urllib.error
 import cv2
 import time
 import threading
 import platform
 import re
 
+import numpy as np
+
 from pathlib import Path
 from datetime import datetime
 from ultralytics import YOLO
+
+from firebase_manager import FirebaseReporter
 
 if platform.system() == "Windows":
     import winsound
@@ -49,7 +44,6 @@ if platform.system() == "Windows":
 # =====================================================================
 
 BASE_DIR = Path(__file__).resolve().parent
-API_BASE_URL = os.environ.get("SMART_INDUSTRY_API_URL", "http://127.0.0.1:8000/api/v1").rstrip("/")
 
 # Trained model files
 FIRE_MODEL_PATH = BASE_DIR / "best.pt"
@@ -59,7 +53,6 @@ PROXIMITY_MODEL_PATH = BASE_DIR / "SmartIndustry360_Proximity_Best.pt"
 
 # Output folders
 OUTPUT_DIR = BASE_DIR / "Industrial_Safety_Results"
-
 FIRE_OUTPUT_DIR = OUTPUT_DIR / "Fire_Alerts"
 PPE_OUTPUT_DIR = OUTPUT_DIR / "PPE_Violations"
 FALL_OUTPUT_DIR = OUTPUT_DIR / "Fall_Alerts"
@@ -75,14 +68,12 @@ for folder in [
 ]:
     folder.mkdir(parents=True, exist_ok=True)
 
-
 # Detection configuration
 FIRE_CONFIDENCE = 0.30
 PPE_CONFIDENCE = 0.35
 FALL_CONFIDENCE = 0.35
 PROXIMITY_CONFIDENCE = 0.35
 PROXIMITY_GAP_RATIO = 0.08  # Normalized image-space threshold, not metres.
-
 IMAGE_SIZE = 640
 
 # Camera configuration
@@ -95,87 +86,36 @@ CAMERA_MAX_FAIL_SECONDS = 3.0
 CONFIRM_FRAMES = 2
 CLEAR_FRAMES = 10
 SAVE_INTERVAL = 5
-DASHBOARD_SYNC_INTERVAL = 1.0
 
 WINDOW_NAME = "SMART INDUSTRY 360 - INDUSTRIAL SAFETY MONITORING"
 
-
-# =====================================================================
-# 1A. NON-BLOCKING DASHBOARD SYNC BRIDGE
-# =====================================================================
-
-class DashboardBridge:
-    """Pushes live YOLO11 4-model telemetry and saved evidence events to the web backend."""
-
-    def __init__(self, api_base: str):
-        self.api_base = api_base
-        self._queue: queue.Queue = queue.Queue(maxsize=32)
-        self._running = threading.Event()
-        self._thread: threading.Thread | None = None
-        self._warned_offline = False
-
-    def _post_json(self, path: str, payload: dict):
-        url = f"{self.api_base}{path}"
-        data = json.dumps(payload).encode("utf-8")
-        req = urllib.request.Request(
-            url,
-            data=data,
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=2.0):
-                if self._warned_offline:
-                    print("\nDashboard backend connected — live vision sync resumed.")
-                    self._warned_offline = False
-        except (urllib.error.URLError, TimeoutError, OSError):
-            if not self._warned_offline:
-                print(
-                    f"\nNote: Web dashboard backend not reachable at {self.api_base}. "
-                    "Continuing local monitoring; will sync automatically once backend is online."
-                )
-                self._warned_offline = True
-
-    def _worker(self):
-        while self._running.is_set() or not self._queue.empty():
-            try:
-                path, payload = self._queue.get(timeout=0.5)
-                self._post_json(path, payload)
-                self._queue.task_done()
-            except queue.Empty:
-                continue
-            except Exception:
-                continue
-
-    def start(self):
-        self._running.set()
-        self._thread = threading.Thread(target=self._worker, daemon=True)
-        self._thread.start()
-
-    def push_status(self, payload: dict):
-        try:
-            self._queue.put_nowait(("/vision/status", payload))
-        except queue.Full:
-            # Drop oldest status snapshot when queue is full to stay real-time
-            try:
-                self._queue.get_nowait()
-                self._queue.put_nowait(("/vision/status", payload))
-            except Exception:
-                pass
-
-    def push_event(self, payload: dict):
-        try:
-            self._queue.put_nowait(("/vision/events", payload))
-        except queue.Full:
-            pass
-
-    def stop(self):
-        self._running.clear()
-        if self._thread and self._thread.is_alive():
-            self._thread.join(timeout=2)
+# ---------------------------------------------------------------------
+# FIREBASE CONFIGURATION  (EDIT THESE TWO LINES IF NEEDED)
+# ---------------------------------------------------------------------
+def find_firebase_key():
+    """Find the service-account JSON: env var, known names, then any *firebase-adminsdk*.json."""
+    import os
+    env_path = os.environ.get("FIREBASE_KEY_PATH")
+    if env_path and Path(env_path).exists():
+        return Path(env_path)
+    for name in ("serviceAccountKey.json",
+                 "smart-industry-90b78-firebase-adminsdk-fbsvc-4aab05b253.json"):
+        if (BASE_DIR / name).exists():
+            return BASE_DIR / name
+    matches = sorted(BASE_DIR.glob("*firebase-adminsdk*.json"))
+    return matches[0] if matches else BASE_DIR / "serviceAccountKey.json"
 
 
-dashboard_bridge = DashboardBridge(API_BASE_URL)
+FIREBASE_KEY_PATH = find_firebase_key()
+print("Firebase key file:", FIREBASE_KEY_PATH,
+      "(found)" if FIREBASE_KEY_PATH.exists() else "(NOT FOUND)")
+
+# Matches your database instance "smart-industry-90b78-default-rtdb"
+FIREBASE_DATABASE_URL = "https://smart-industry-90b78-default-rtdb.asia-southeast1.firebasedatabase.app"
+
+PLANT_ID = 1               # live data goes to vision_status/plant_1
+DEVICE_ID = "camera_1"
+FIREBASE_ENABLED = True
 
 
 # =====================================================================
@@ -193,6 +133,7 @@ print("====================================================")
 # =====================================================================
 
 def load_model(model_path, model_name):
+
     if not model_path.exists():
         raise FileNotFoundError(
             f"\n{model_name} model not found:\n"
@@ -206,12 +147,9 @@ def load_model(model_path, model_name):
     print("Detected classes:")
 
     names = model.names
-    if isinstance(names, dict):
-        for class_id, class_name in names.items():
-            print(f"  {class_id}: {class_name}")
-    else:
-        for class_id, class_name in enumerate(names):
-            print(f"  {class_id}: {class_name}")
+    items = names.items() if isinstance(names, dict) else enumerate(names)
+    for class_id, class_name in items:
+        print(f"  {class_id}: {class_name}")
 
     return model
 
@@ -227,8 +165,15 @@ proximity_model = load_model(PROXIMITY_MODEL_PATH, "WORKER-FORKLIFT DETECTION")
 # =====================================================================
 
 def get_class_name(model, class_id):
-    names = model.names
-    return str(names[class_id])
+    return str(model.names[class_id])
+
+
+def clamp_box(x1, y1, x2, y2, width, height):
+    x1 = max(0, min(x1, width - 1))
+    x2 = max(0, min(x2, width - 1))
+    y1 = max(0, min(y1, height - 1))
+    y2 = max(0, min(y2, height - 1))
+    return x1, y1, x2, y2
 
 
 # Verify fire class
@@ -255,7 +200,6 @@ print("\nFire class ID:", FIRE_CLASS_ID)
 def is_fall_alert_class(class_name):
     """Return True for labels that represent a fallen/lying person.
 
-    The trained dataset labels determine what the model can recognize.
     A lying posture is treated as a possible-fall alert, not proof of injury.
     """
     name = re.sub(r"[_\s-]+", " ", str(class_name).strip().lower())
@@ -331,17 +275,11 @@ print("\nProximity class mapping:", PROXIMITY_CLASS_IDS)
 
 def is_ppe_violation(class_name):
     """
-    Identify explicit violation classes.
-
-    Examples:
-        NO-Hardhat
-        NO-Safety Vest
-        NO-Mask
-        NO-Gloves
-
-    Ordinary PPE classes such as Hardhat and Safety Vest
-    are not treated as violations.
+    Identify explicit violation classes such as:
+    NO-Hardhat, NO-Safety Vest, NO-Mask, NO-Gloves.
+    Ordinary PPE classes (Hardhat, Safety Vest) are not violations.
     """
+
     name = str(class_name).strip().lower()
     normalized = re.sub(r"[_\s]+", "-", name)
 
@@ -363,6 +301,7 @@ PPE_VIOLATION_CLASSES = [
 ]
 
 print("\n========== PPE VIOLATION CLASSES ==========")
+
 if PPE_VIOLATION_CLASSES:
     for class_name in PPE_VIOLATION_CLASSES:
         print("Violation class:", class_name)
@@ -383,8 +322,11 @@ class SafetyAlarm:
         self.lock = threading.Lock()
 
     def alarm_loop(self):
+
         while self.active.is_set():
+
             try:
+
                 if platform.system() == "Windows":
                     winsound.Beep(1300, 400)
                     if not self.active.is_set():
@@ -393,23 +335,31 @@ class SafetyAlarm:
                 else:
                     print("\a", end="", flush=True)
                     time.sleep(0.8)
+
             except Exception as error:
                 print("Sound alert error:", error)
                 break
 
     def start(self):
+
         with self.lock:
+
             if self.active.is_set():
                 return
+
             self.active.set()
             print("\n!!! INDUSTRIAL SAFETY ALERT ACTIVATED !!!")
+
             self.thread = threading.Thread(target=self.alarm_loop, daemon=True)
             self.thread.start()
 
     def stop(self):
+
         with self.lock:
+
             if not self.active.is_set():
                 return
+
             self.active.clear()
             print("\nSafety alarm deactivated.")
             thread = self.thread
@@ -419,6 +369,55 @@ class SafetyAlarm:
 
 
 alarm = SafetyAlarm()
+
+
+# =====================================================================
+# 6A. FIREBASE REPORTER
+# =====================================================================
+
+firebase = FirebaseReporter(
+    key_path=FIREBASE_KEY_PATH,
+    database_url=FIREBASE_DATABASE_URL,
+    plant_id=PLANT_ID,
+    device_id=DEVICE_ID,
+    enabled=FIREBASE_ENABLED,
+)
+
+
+def _model_info(number, key, name, path, threshold, alert_label,
+                normal_label, folder, extra=None):
+    info = {
+        "model_number": number,
+        "key": key,
+        "name": name,
+        "weights_file": path.name,
+        "weights_present": path.exists(),
+        "confidence_threshold": threshold,
+        "confirm_frames": CONFIRM_FRAMES,
+        "clear_frames": CLEAR_FRAMES,
+        "alert_label": alert_label,
+        "normal_label": normal_label,
+        "output_folder": folder,
+    }
+    if extra:
+        info.update(extra)
+    return info
+
+
+MODELS_INFO = [
+    _model_info(1, "FIRE", "YOLO11 Fire Detection", FIRE_MODEL_PATH,
+                FIRE_CONFIDENCE, "FIRE: DETECTED", "FIRE: NORMAL", "Fire_Alerts"),
+    _model_info(2, "PPE", "YOLO11 PPE Detection", PPE_MODEL_PATH,
+                PPE_CONFIDENCE, "PPE: VIOLATION",
+                "PPE: NO VIOLATION CLASS DETECTED", "PPE_Violations"),
+    _model_info(3, "FALL", "YOLO11 Fallen-Person Detection", FALL_MODEL_PATH,
+                FALL_CONFIDENCE, "FALL: POSSIBLE FALL DETECTED",
+                "FALL: NORMAL", "Fall_Alerts"),
+    _model_info(4, "PROXIMITY", "YOLO11 Worker-Forklift Proximity Detection",
+                PROXIMITY_MODEL_PATH, PROXIMITY_CONFIDENCE,
+                "PROXIMITY: WORKER-FORKLIFT RISK", "PROXIMITY: NO VISUAL RISK",
+                "Proximity_Alerts", {"gap_ratio_threshold": PROXIMITY_GAP_RATIO}),
+]
 
 
 # =====================================================================
@@ -436,15 +435,22 @@ class CameraStream:
         self.connected = False
 
     def _backends(self):
+
         if platform.system() == "Windows":
             return [cv2.CAP_DSHOW, cv2.CAP_MSMF, cv2.CAP_ANY]
+
         return [cv2.CAP_ANY]
 
     def _open(self):
+
         print("\nSearching for laptop camera...")
+
         for backend in self._backends():
+
             for index in range(4):
+
                 camera = cv2.VideoCapture(index, backend)
+
                 if not camera.isOpened():
                     camera.release()
                     continue
@@ -454,11 +460,15 @@ class CameraStream:
                 camera.set(cv2.CAP_PROP_BUFFERSIZE, 1)
 
                 good_frame = False
+
                 for _ in range(30):
+
                     success, frame = camera.read()
+
                     if success and frame is not None:
                         good_frame = True
                         break
+
                     time.sleep(0.05)
 
                 if good_frame:
@@ -470,33 +480,47 @@ class CameraStream:
         return None
 
     def _reader_loop(self):
+
         last_good_frame_time = time.time()
 
         while self.running.is_set():
+
             if self.camera is None or not self.camera.isOpened():
+
                 self.connected = False
                 self.camera = self._open()
+
                 if self.camera is None:
                     print(f"Camera unavailable. Retrying in {CAMERA_RETRY_DELAY} seconds...")
                     time.sleep(CAMERA_RETRY_DELAY)
                     continue
+
                 self.connected = True
                 last_good_frame_time = time.time()
 
             success, frame = self.camera.read()
+
             if success and frame is not None:
+
                 with self.lock:
                     self.frame = frame
+
                 last_good_frame_time = time.time()
                 self.connected = True
+
             else:
+
                 if time.time() - last_good_frame_time > CAMERA_MAX_FAIL_SECONDS:
+
                     print("Camera disconnected. Reconnecting...")
+
                     self.camera.release()
                     self.camera = None
                     self.connected = False
+
                     with self.lock:
                         self.frame = None
+
                 else:
                     time.sleep(0.01)
 
@@ -510,37 +534,51 @@ class CameraStream:
         self.thread.start()
 
     def read(self):
+
         with self.lock:
+
             if self.frame is None:
                 return None
+
             return self.frame.copy()
 
     def stop(self):
+
         self.running.clear()
+
         if self.thread and self.thread.is_alive():
             self.thread.join(timeout=4)
 
 
 # =====================================================================
 # 8. FIRE DETECTION
+#    frame  = raw camera frame (used for inference)
+#    canvas = image that boxes are drawn on (accumulated annotations)
 # =====================================================================
 
-def detect_fire(frame):
+def detect_fire(frame, canvas=None):
+
     results = fire_model.predict(
         source=frame,
         conf=FIRE_CONFIDENCE,
         imgsz=IMAGE_SIZE,
         verbose=False,
     )
+
     result = results[0]
-    annotated = frame.copy()
+    annotated = (canvas if canvas is not None else frame).copy()
     detected = False
     highest_confidence = 0.0
 
     if result.boxes is not None:
+
+        height, width = annotated.shape[:2]
+
         for box in result.boxes:
+
             class_id = int(box.cls[0])
             confidence = float(box.conf[0])
+
             if class_id != FIRE_CLASS_ID:
                 continue
 
@@ -548,18 +586,15 @@ def detect_fire(frame):
             highest_confidence = max(highest_confidence, confidence)
 
             x1, y1, x2, y2 = map(int, box.xyxy[0].tolist())
-            height, width = annotated.shape[:2]
-            x1 = max(0, min(x1, width - 1))
-            x2 = max(0, min(x2, width - 1))
-            y1 = max(0, min(y1, height - 1))
-            y2 = max(0, min(y2, height - 1))
+            x1, y1, x2, y2 = clamp_box(x1, y1, x2, y2, width, height)
 
             color = (0, 0, 255)
+
             cv2.rectangle(annotated, (x1, y1), (x2, y2), color, 3)
-            label = f"FIRE: {confidence * 100:.1f}%"
             cv2.putText(
-                annotated, label, (x1, max(25, y1 - 10)),
-                cv2.FONT_HERSHEY_SIMPLEX, 0.7, color, 2
+                annotated, f"FIRE: {confidence * 100:.1f}%",
+                (x1, max(25, y1 - 10)),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.7, color, 2,
             )
 
     return annotated, detected, highest_confidence
@@ -569,20 +604,26 @@ def detect_fire(frame):
 # 9. PPE DETECTION
 # =====================================================================
 
-def detect_ppe(frame):
+def detect_ppe(frame, canvas=None):
+
     results = ppe_model.predict(
         source=frame,
         conf=PPE_CONFIDENCE,
         imgsz=IMAGE_SIZE,
         verbose=False,
     )
+
     result = results[0]
-    annotated = frame.copy()
+    annotated = (canvas if canvas is not None else frame).copy()
     violation_detected = False
     detections = []
 
     if result.boxes is not None:
+
+        height, width = annotated.shape[:2]
+
         for box in result.boxes:
+
             class_id = int(box.cls[0])
             confidence = float(box.conf[0])
             class_name = get_class_name(ppe_model, class_id)
@@ -592,21 +633,20 @@ def detect_ppe(frame):
                 violation_detected = True
 
             x1, y1, x2, y2 = map(int, box.xyxy[0].tolist())
-            height, width = annotated.shape[:2]
-            x1 = max(0, min(x1, width - 1))
-            x2 = max(0, min(x2, width - 1))
-            y1 = max(0, min(y1, height - 1))
-            y2 = max(0, min(y2, height - 1))
+            x1, y1, x2, y2 = clamp_box(x1, y1, x2, y2, width, height)
 
             color = (0, 0, 255) if violation else (0, 220, 0)
+
             cv2.rectangle(annotated, (x1, y1), (x2, y2), color, 2)
+
             label = f"{class_name}: {confidence * 100:.1f}%"
+
             if violation:
                 label = "PPE ALERT: " + label
 
             cv2.putText(
                 annotated, label, (x1, max(20, y1 - 8)),
-                cv2.FONT_HERSHEY_SIMPLEX, 0.55, color, 2
+                cv2.FONT_HERSHEY_SIMPLEX, 0.55, color, 2,
             )
 
             detections.append({
@@ -622,21 +662,27 @@ def detect_ppe(frame):
 # 10. FALLEN-PERSON DETECTION
 # =====================================================================
 
-def detect_fall(frame):
+def detect_fall(frame, canvas=None):
+
     results = fall_model.predict(
         source=frame,
         conf=FALL_CONFIDENCE,
         imgsz=IMAGE_SIZE,
         verbose=False,
     )
+
     result = results[0]
-    annotated = frame.copy()
+    annotated = (canvas if canvas is not None else frame).copy()
     fall_detected = False
     highest_confidence = 0.0
     detections = []
 
     if result.boxes is not None:
+
+        height, width = annotated.shape[:2]
+
         for box in result.boxes:
+
             class_id = int(box.cls[0])
             confidence = float(box.conf[0])
             class_name = get_class_name(fall_model, class_id)
@@ -647,11 +693,7 @@ def detect_fall(frame):
                 highest_confidence = max(highest_confidence, confidence)
 
             x1, y1, x2, y2 = map(int, box.xyxy[0].tolist())
-            height, width = annotated.shape[:2]
-            x1 = max(0, min(x1, width - 1))
-            x2 = max(0, min(x2, width - 1))
-            y1 = max(0, min(y1, height - 1))
-            y2 = max(0, min(y2, height - 1))
+            x1, y1, x2, y2 = clamp_box(x1, y1, x2, y2, width, height)
 
             # Red for fall-related labels; yellow for other posture classes.
             color = (0, 0, 255) if is_alert else (0, 220, 255)
@@ -661,7 +703,7 @@ def detect_fall(frame):
             cv2.rectangle(annotated, (x1, y1), (x2, y2), color, 3 if is_alert else 2)
             cv2.putText(
                 annotated, label, (x1, max(22, y1 - 8)),
-                cv2.FONT_HERSHEY_SIMPLEX, 0.55, color, 2
+                cv2.FONT_HERSHEY_SIMPLEX, 0.55, color, 2,
             )
 
             detections.append({
@@ -677,62 +719,81 @@ def detect_fall(frame):
 # 10A. WORKER-FORKLIFT PROXIMITY DETECTION
 # =====================================================================
 
-def detect_proximity(frame):
+def detect_proximity(frame, canvas=None):
     """Detect workers/forklifts and estimate their image-space bounding-box gap.
 
     This is a visual proximity heuristic, not calibrated physical distance.
     Camera perspective, angle and object scale affect the result.
     """
+
     result = proximity_model.predict(
-        source=frame, conf=PROXIMITY_CONFIDENCE,
-        imgsz=IMAGE_SIZE, verbose=False
+        source=frame,
+        conf=PROXIMITY_CONFIDENCE,
+        imgsz=IMAGE_SIZE,
+        verbose=False,
     )[0]
 
-    annotated = frame.copy()
+    annotated = (canvas if canvas is not None else frame).copy()
     height, width = annotated.shape[:2]
     diagonal = max(1.0, (width * width + height * height) ** 0.5)
     objects, detections = [], []
 
     if result.boxes is not None:
+
         for box in result.boxes:
+
             class_id = int(box.cls[0])
             role = PROXIMITY_CLASS_IDS.get(class_id)
+
             if role is None:
                 continue
+
             confidence = float(box.conf[0])
             x1, y1, x2, y2 = map(int, box.xyxy[0].tolist())
-            x1, x2 = max(0, min(x1, width - 1)), max(0, min(x2, width - 1))
-            y1, y2 = max(0, min(y1, height - 1)), max(0, min(y2, height - 1))
-            objects.append({"role": role, "box": (x1, y1, x2, y2), "confidence": confidence})
+            x1, y1, x2, y2 = clamp_box(x1, y1, x2, y2, width, height)
+
+            objects.append({
+                "role": role,
+                "box": (x1, y1, x2, y2),
+                "confidence": confidence,
+            })
 
     people = [obj for obj in objects if obj["role"] == "PERSON"]
     forklifts = [obj for obj in objects if obj["role"] == "FORKLIFT"]
     risk_pairs, closest_gap_ratio = [], None
 
     for person in people:
+
         px1, py1, px2, py2 = person["box"]
+
         for forklift in forklifts:
+
             fx1, fy1, fx2, fy2 = forklift["box"]
             dx = max(fx1 - px2, px1 - fx2, 0)
             dy = max(fy1 - py2, py1 - fy2, 0)
             gap_ratio = ((dx * dx + dy * dy) ** 0.5) / diagonal
+
             if closest_gap_ratio is None or gap_ratio < closest_gap_ratio:
                 closest_gap_ratio = gap_ratio
+
             if gap_ratio <= PROXIMITY_GAP_RATIO:
                 risk_pairs.append((person, forklift))
 
     risky_object_ids = {id(obj) for pair in risk_pairs for obj in pair}
 
     for obj in objects:
+
         x1, y1, x2, y2 = obj["box"]
         risky = id(obj) in risky_object_ids
         color = (0, 0, 255) if risky else (255, 180, 0)
+
         cv2.rectangle(annotated, (x1, y1), (x2, y2), color, 3 if risky else 2)
         cv2.putText(
             annotated, f"{obj['role']}: {obj['confidence'] * 100:.1f}%",
             (x1, max(22, y1 - 8)), cv2.FONT_HERSHEY_SIMPLEX,
-            0.55, color, 2
+            0.55, color, 2,
         )
+
         detections.append({
             "class": obj["role"],
             "confidence": obj["confidence"],
@@ -740,6 +801,7 @@ def detect_proximity(frame):
         })
 
     for person, forklift in risk_pairs:
+
         px1, py1, px2, py2 = person["box"]
         fx1, fy1, fx2, fy2 = forklift["box"]
         pc = ((px1 + px2) // 2, (py1 + py2) // 2)
@@ -747,11 +809,12 @@ def detect_proximity(frame):
         cv2.line(annotated, pc, fc, (0, 0, 255), 2)
 
     warning = bool(risk_pairs)
+
     if warning:
         cv2.putText(
             annotated, "WORKER-FORKLIFT PROXIMITY WARNING",
             (20, height - 45), cv2.FONT_HERSHEY_SIMPLEX,
-            0.7, (0, 0, 255), 2
+            0.7, (0, 0, 255), 2,
         )
 
     return annotated, warning, detections, closest_gap_ratio
@@ -772,28 +835,42 @@ def draw_status_panel(
     fps,
     detection_count,
 ):
+
     height, width = frame.shape[:2]
+
     panel_width = min(650, width - 20)
     panel_height = min(255, height - 20)
 
     roi = frame[10:10 + panel_height, 10:10 + panel_width]
     overlay = roi.copy()
-    cv2.rectangle(overlay, (0, 0), (roi.shape[1] - 1, roi.shape[0] - 1), (20, 20, 20), -1)
+
+    cv2.rectangle(
+        overlay, (0, 0),
+        (roi.shape[1] - 1, roi.shape[0] - 1),
+        (20, 20, 20), -1,
+    )
+
     cv2.addWeighted(overlay, 0.82, roi, 0.18, 0, roi)
 
-    cv2.putText(frame, "SMART INDUSTRY 360", (25, 42), cv2.FONT_HERSHEY_SIMPLEX, 0.85, (255, 255, 255), 2)
+    cv2.putText(
+        frame, "SMART INDUSTRY 360", (25, 42),
+        cv2.FONT_HERSHEY_SIMPLEX, 0.85, (255, 255, 255), 2,
+    )
 
     fire_status = "FIRE: DETECTED" if fire_active else "FIRE: NORMAL"
     fire_color = (0, 0, 255) if fire_active else (0, 220, 0)
-    cv2.putText(frame, fire_status, (25, 80), cv2.FONT_HERSHEY_SIMPLEX, 0.58, fire_color, 2)
+    cv2.putText(frame, fire_status, (25, 80),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.58, fire_color, 2)
 
     ppe_status = "PPE: VIOLATION" if ppe_active else "PPE: NO VIOLATION CLASS DETECTED"
     ppe_color = (0, 0, 255) if ppe_active else (0, 220, 0)
-    cv2.putText(frame, ppe_status, (25, 112), cv2.FONT_HERSHEY_SIMPLEX, 0.52, ppe_color, 2)
+    cv2.putText(frame, ppe_status, (25, 112),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.52, ppe_color, 2)
 
     fall_status = "FALL: POSSIBLE FALL DETECTED" if fall_active else "FALL: NORMAL"
     fall_color = (0, 0, 255) if fall_active else (0, 220, 0)
-    cv2.putText(frame, fall_status, (25, 143), cv2.FONT_HERSHEY_SIMPLEX, 0.52, fall_color, 2)
+    cv2.putText(frame, fall_status, (25, 143),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.52, fall_color, 2)
 
     cv2.putText(
         frame,
@@ -806,64 +883,51 @@ def draw_status_panel(
         if proximity_active else "PROXIMITY: NO VISUAL RISK"
     )
     proximity_color = (0, 0, 255) if proximity_active else (0, 220, 0)
-    cv2.putText(frame, proximity_status, (25, 199), cv2.FONT_HERSHEY_SIMPLEX, 0.48, proximity_color, 2)
+    cv2.putText(frame, proximity_status, (25, 199),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.48, proximity_color, 2)
 
     sound_status = "ON" if alarm.active.is_set() else "OFF"
+    cloud_status = "ON" if firebase.enabled else "OFF"
+
     cv2.putText(
         frame,
-        f"Alarm: {sound_status} | FPS: {fps:.1f} | Objects: {detection_count}",
+        f"Alarm: {sound_status} | Cloud: {cloud_status} | FPS: {fps:.1f} | Objects: {detection_count}",
         (25, 230), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (255, 255, 255), 1,
     )
 
     timestamp = datetime.now().strftime("%d-%m-%Y %H:%M:%S")
-    cv2.putText(frame, timestamp, (15, height - 15), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 255), 1)
+    cv2.putText(frame, timestamp, (15, height - 15),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 255), 1)
 
     return frame
 
 
 # =====================================================================
-# 12. AUTOMATIC EVENT IMAGE SAVING + DASHBOARD EVENT DISPATCH
+# 12. AUTOMATIC EVENT IMAGE SAVING
 # =====================================================================
 
-def save_event_image(
-    frame,
-    event_type,
-    confidence=0.0,
-    detections=None,
-    gap_ratio=None,
-    alarm_triggered=False,
-):
+def save_event_image(frame, event_type):
+
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
 
-    folder_map = {
-        "FIRE": FIRE_OUTPUT_DIR,
-        "PPE": PPE_OUTPUT_DIR,
-        "FALL": FALL_OUTPUT_DIR,
-        "PROXIMITY": PROXIMITY_OUTPUT_DIR,
-        "MANUAL": GENERAL_OUTPUT_DIR,
-    }
-    if event_type not in folder_map:
+    if event_type == "FIRE":
+        folder = FIRE_OUTPUT_DIR
+    elif event_type == "PPE":
+        folder = PPE_OUTPUT_DIR
+    elif event_type == "FALL":
+        folder = FALL_OUTPUT_DIR
+    elif event_type == "PROXIMITY":
+        folder = PROXIMITY_OUTPUT_DIR
+    else:
         raise ValueError(f"Unknown event type: {event_type}")
 
-    folder = folder_map[event_type]
-    prefix = "Manual" if event_type == "MANUAL" else event_type
-    filename = f"{prefix}_{timestamp}.jpg"
-    image_path = folder / filename
+    image_path = folder / f"{event_type}_{timestamp}.jpg"
 
     success = cv2.imwrite(str(image_path), frame)
+
     if success:
         print(f"\n{event_type} evidence saved: {image_path}")
-        dashboard_bridge.push_event({
-            "plant_id": 1,
-            "event_type": event_type,
-            "confidence": float(confidence),
-            "gap_ratio": float(gap_ratio) if gap_ratio is not None else None,
-            "detections": detections or [],
-            "image_filename": filename,
-            "image_folder": folder.name,
-            "alarm_triggered": alarm_triggered,
-            "create_incident": event_type != "MANUAL",
-        })
+        firebase.record_evidence(event_type)
 
     return image_path
 
@@ -873,12 +937,18 @@ def save_event_image(
 # =====================================================================
 
 def waiting_screen():
-    import numpy as np
 
     screen = np.zeros((480, 854, 3), dtype=np.uint8)
-    cv2.putText(screen, "SMART INDUSTRY 360", (230, 180), cv2.FONT_HERSHEY_SIMPLEX, 1.0, (255, 255, 255), 2)
-    cv2.putText(screen, "Connecting to camera...", (245, 245), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 220, 255), 2)
-    cv2.putText(screen, "Press Q to quit", (340, 300), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (180, 180, 180), 1)
+
+    cv2.putText(screen, "SMART INDUSTRY 360", (230, 180),
+                cv2.FONT_HERSHEY_SIMPLEX, 1.0, (255, 255, 255), 2)
+
+    cv2.putText(screen, "Connecting to camera...", (245, 245),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 220, 255), 2)
+
+    cv2.putText(screen, "Press Q to quit", (340, 300),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.6, (180, 180, 180), 1)
+
     return screen
 
 
@@ -887,22 +957,19 @@ def waiting_screen():
 # =====================================================================
 
 def start_monitoring():
-    dashboard_bridge.start()
+
     camera_stream = CameraStream()
     camera_stream.start()
+
+    firebase.start()
+    firebase.publish_models(MODELS_INFO)
 
     fps = 0.0
     previous_time = time.time()
 
-    fire_counter = 0
-    ppe_counter = 0
-    fall_counter = 0
-    proximity_counter = 0
-
-    fire_clear_counter = 0
-    ppe_clear_counter = 0
-    fall_clear_counter = 0
-    proximity_clear_counter = 0
+    fire_counter = ppe_counter = fall_counter = proximity_counter = 0
+    fire_clear_counter = ppe_clear_counter = 0
+    fall_clear_counter = proximity_clear_counter = 0
 
     confirmed_fire = False
     confirmed_ppe_violation = False
@@ -912,70 +979,67 @@ def start_monitoring():
     last_fire_confidence = 0.0
     last_fall_confidence = 0.0
 
-    last_fire_save = 0.0
-    last_ppe_save = 0.0
-    last_fall_save = 0.0
-    last_proximity_save = 0.0
-    last_dashboard_sync = 0.0
+    last_fire_save = last_ppe_save = 0.0
+    last_fall_save = last_proximity_save = 0.0
 
     print("\n====================================================")
     print("       INTEGRATED INDUSTRIAL SAFETY MONITORING")
     print("====================================================")
-    print("\nFIRE MODEL      : ACTIVE")
-    print("PPE MODEL       : ACTIVE")
-    print("FALL MODEL      : ACTIVE")
-    print("PROXIMITY MODEL : ACTIVE")
-    print("CAMERA          : CONTINUOUS MONITORING")
-    print("SOUND ALARM     : ENABLED")
-    print(f"DASHBOARD SYNC  : {API_BASE_URL}/vision/status")
+
+    print("\nFIRE MODEL  : ACTIVE")
+    print("PPE MODEL   : ACTIVE")
+    print("FALL MODEL  : ACTIVE")
+    print("PROXIMITY MODEL: ACTIVE")
+    print("CAMERA      : CONTINUOUS MONITORING")
+    print("SOUND ALARM : ENABLED")
+    print("FIREBASE    :", "ACTIVE" if firebase.enabled else "DISABLED / NOT CONNECTED")
+
     print("\nCONTROLS:")
     print("Q : Switch OFF monitoring")
     print("S : Save current screenshot")
+
     print("\nCamera will remain active until you press Q.")
 
     try:
+
         while True:
+
             frame = camera_stream.read()
 
             if frame is None:
-                current_time = time.time()
-                if current_time - last_dashboard_sync >= DASHBOARD_SYNC_INTERVAL:
-                    dashboard_bridge.push_status({
-                        "plant_id": 1,
-                        "camera_connected": False,
-                        "alarm_active": alarm.active.is_set(),
-                        "fps": 0.0,
-                        "detection_count": 0,
-                        "fire_active": False,
-                        "fire_confidence": 0.0,
-                        "ppe_violation_active": False,
-                        "ppe_detections": [],
-                        "fall_active": False,
-                        "fall_confidence": 0.0,
-                        "fall_detections": [],
-                        "proximity_active": False,
-                        "closest_gap_ratio": None,
-                        "proximity_detections": [],
-                    })
-                    last_dashboard_sync = current_time
+
+                firebase.push_live(camera_connected=False, monitor_connected=True)
 
                 cv2.imshow(WINDOW_NAME, waiting_screen())
+
                 key = cv2.waitKey(100) & 0xFF
+
                 if key == ord("q"):
                     break
+
                 continue
 
             # -------------------------------------------------
-            # RUN ALL 4 YOLO11 MODELS
+            # ALL MODELS RUN ON THE RAW FRAME;
+            # boxes are drawn cumulatively on the canvas.
             # -------------------------------------------------
+
             fire_frame, fire_detected, fire_confidence = detect_fire(frame)
-            ppe_frame, ppe_detected, ppe_detections = detect_ppe(fire_frame)
-            fall_frame, fall_detected, fall_confidence, fall_detections = detect_fall(ppe_frame)
-            final_frame, proximity_detected, proximity_detections, proximity_gap = detect_proximity(fall_frame)
+
+            ppe_frame, ppe_detected, ppe_detections = detect_ppe(frame, fire_frame)
+
+            fall_frame, fall_detected, fall_confidence, fall_detections = (
+                detect_fall(frame, ppe_frame)
+            )
+
+            final_frame, proximity_detected, proximity_detections, proximity_gap = (
+                detect_proximity(frame, fall_frame)
+            )
 
             # -------------------------------------------------
             # FIRE CONFIRMATION
             # -------------------------------------------------
+
             if fire_detected:
                 fire_counter += 1
                 fire_clear_counter = 0
@@ -999,6 +1063,7 @@ def start_monitoring():
             # -------------------------------------------------
             # PPE VIOLATION CONFIRMATION
             # -------------------------------------------------
+
             if ppe_detected:
                 ppe_counter += 1
                 ppe_clear_counter = 0
@@ -1020,6 +1085,7 @@ def start_monitoring():
             # -------------------------------------------------
             # FALL CONFIRMATION
             # -------------------------------------------------
+
             if fall_detected:
                 fall_counter += 1
                 fall_clear_counter = 0
@@ -1043,6 +1109,7 @@ def start_monitoring():
             # -------------------------------------------------
             # WORKER-FORKLIFT PROXIMITY CONFIRMATION
             # -------------------------------------------------
+
             if proximity_detected:
                 proximity_counter += 1
                 proximity_clear_counter = 0
@@ -1064,12 +1131,14 @@ def start_monitoring():
             # -------------------------------------------------
             # CENTRAL SOUND ALARM
             # -------------------------------------------------
+
             alert_active = (
                 confirmed_fire
                 or confirmed_ppe_violation
                 or confirmed_fall
                 or confirmed_proximity
             )
+
             if alert_active:
                 alarm.start()
             else:
@@ -1078,16 +1147,25 @@ def start_monitoring():
             # -------------------------------------------------
             # FPS CALCULATION
             # -------------------------------------------------
+
             current_time = time.time()
             elapsed = current_time - previous_time
+
             if elapsed > 0:
+
                 current_fps = 1.0 / elapsed
-                fps = current_fps if fps == 0 else (0.8 * fps + 0.2 * current_fps)
+
+                if fps == 0:
+                    fps = current_fps
+                else:
+                    fps = 0.8 * fps + 0.2 * current_fps
+
             previous_time = current_time
 
             # -------------------------------------------------
             # STATUS PANEL
             # -------------------------------------------------
+
             detection_count = (
                 len(ppe_detections)
                 + len(fall_detections)
@@ -1108,94 +1186,134 @@ def start_monitoring():
             )
 
             # -------------------------------------------------
-            # LIVE WEB DASHBOARD TELEMETRY SYNC
+            # FIREBASE: EVENTS + LIVE STATUS
             # -------------------------------------------------
-            if current_time - last_dashboard_sync >= DASHBOARD_SYNC_INTERVAL:
-                dashboard_bridge.push_status({
-                    "plant_id": 1,
-                    "camera_connected": True,
-                    "alarm_active": alarm.active.is_set(),
-                    "fps": round(fps, 1),
-                    "detection_count": detection_count,
-                    "fire_active": confirmed_fire,
-                    "fire_confidence": round(last_fire_confidence, 4),
-                    "ppe_violation_active": confirmed_ppe_violation,
-                    "ppe_detections": ppe_detections,
-                    "fall_active": confirmed_fall,
-                    "fall_confidence": round(last_fall_confidence, 4),
-                    "fall_detections": fall_detections,
-                    "proximity_active": confirmed_proximity,
-                    "closest_gap_ratio": round(proximity_gap, 4) if proximity_gap is not None else None,
-                    "proximity_detections": proximity_detections,
-                })
-                last_dashboard_sync = current_time
+
+            ppe_violation_classes = sorted({
+                d["class"] for d in ppe_detections if d["violation"]
+            })
+
+            ppe_conf = max(
+                [d["confidence"] for d in ppe_detections if d["violation"]],
+                default=0.0,
+            )
+
+            proximity_details = {}
+            if proximity_gap is not None:
+                proximity_details["gap_ratio"] = round(proximity_gap, 4)
+
+            firebase.update_event(
+                "FIRE", confirmed_fire, last_fire_confidence, final_frame
+            )
+            firebase.update_event(
+                "PPE", confirmed_ppe_violation, ppe_conf, final_frame,
+                {"violations": ppe_violation_classes},
+            )
+            firebase.update_event(
+                "FALL", confirmed_fall, last_fall_confidence, final_frame
+            )
+            firebase.update_event(
+                "PROXIMITY", confirmed_proximity, 0.0, final_frame,
+                proximity_details or None,
+            )
+
+            ppe_status_data = {
+                "violation_active": confirmed_ppe_violation,
+                "status_text": (
+                    "PPE: VIOLATION" if confirmed_ppe_violation
+                    else "PPE: NO VIOLATION CLASS DETECTED"
+                ),
+            }
+            if ppe_violation_classes:
+                ppe_status_data["violations"] = ppe_violation_classes
+
+            proximity_status_data = {
+                "active": confirmed_proximity,
+                "gap_threshold": PROXIMITY_GAP_RATIO,
+                "status_text": (
+                    "PROXIMITY: WORKER-FORKLIFT RISK" if confirmed_proximity
+                    else "PROXIMITY: NO VISUAL RISK"
+                ),
+            }
+            if proximity_gap is not None:
+                proximity_status_data["closest_gap_ratio"] = round(proximity_gap, 4)
+
+            firebase.push_live(
+                plant_id=PLANT_ID,
+                monitor_connected=True,
+                camera_connected=True,
+                alarm_active=alarm.active.is_set(),
+                fps=round(fps, 1),
+                detection_count=detection_count,
+                fire={
+                    "active": confirmed_fire,
+                    "confidence": round(last_fire_confidence, 3),
+                    "status_text": "FIRE: DETECTED" if confirmed_fire else "FIRE: NORMAL",
+                },
+                fall={
+                    "active": confirmed_fall,
+                    "confidence": round(last_fall_confidence, 3),
+                    "status_text": (
+                        "FALL: POSSIBLE FALL DETECTED" if confirmed_fall
+                        else "FALL: NORMAL"
+                    ),
+                },
+                ppe=ppe_status_data,
+                proximity=proximity_status_data,
+            )
 
             # -------------------------------------------------
-            # AUTOMATIC EVIDENCE SAVING
+            # AUTOMATIC EVIDENCE SAVING (LOCAL)
             # -------------------------------------------------
-            if confirmed_fire and fire_detected and (current_time - last_fire_save >= SAVE_INTERVAL):
-                save_event_image(
-                    final_frame,
-                    "FIRE",
-                    confidence=last_fire_confidence,
-                    alarm_triggered=alarm.active.is_set(),
-                )
-                last_fire_save = current_time
 
-            if confirmed_ppe_violation and ppe_detected and (current_time - last_ppe_save >= SAVE_INTERVAL):
-                top_ppe_conf = max((d["confidence"] for d in ppe_detections if d.get("violation")), default=0.0)
-                save_event_image(
-                    final_frame,
-                    "PPE",
-                    confidence=top_ppe_conf,
-                    detections=ppe_detections,
-                    alarm_triggered=alarm.active.is_set(),
-                )
-                last_ppe_save = current_time
+            if confirmed_fire and fire_detected:
+                if current_time - last_fire_save >= SAVE_INTERVAL:
+                    save_event_image(final_frame, "FIRE")
+                    last_fire_save = current_time
 
-            if confirmed_fall and fall_detected and (current_time - last_fall_save >= SAVE_INTERVAL):
-                save_event_image(
-                    final_frame,
-                    "FALL",
-                    confidence=last_fall_confidence,
-                    detections=fall_detections,
-                    alarm_triggered=alarm.active.is_set(),
-                )
-                last_fall_save = current_time
+            if confirmed_ppe_violation and ppe_detected:
+                if current_time - last_ppe_save >= SAVE_INTERVAL:
+                    save_event_image(final_frame, "PPE")
+                    last_ppe_save = current_time
 
-            if confirmed_proximity and proximity_detected and (current_time - last_proximity_save >= SAVE_INTERVAL):
-                top_prox_conf = max((d["confidence"] for d in proximity_detections if d.get("proximity_warning")), default=0.0)
-                save_event_image(
-                    final_frame,
-                    "PROXIMITY",
-                    confidence=top_prox_conf,
-                    detections=proximity_detections,
-                    gap_ratio=proximity_gap,
-                    alarm_triggered=alarm.active.is_set(),
-                )
-                last_proximity_save = current_time
+            if confirmed_fall and fall_detected:
+                if current_time - last_fall_save >= SAVE_INTERVAL:
+                    save_event_image(final_frame, "FALL")
+                    last_fall_save = current_time
+
+            if confirmed_proximity and proximity_detected:
+                if current_time - last_proximity_save >= SAVE_INTERVAL:
+                    save_event_image(final_frame, "PROXIMITY")
+                    last_proximity_save = current_time
 
             # -------------------------------------------------
-            # DISPLAY & CONTROLS
+            # DISPLAY
             # -------------------------------------------------
+
             cv2.imshow(WINDOW_NAME, final_frame)
+
             key = cv2.waitKey(1) & 0xFF
 
             if key == ord("q"):
                 print("\nManual shutdown requested.")
                 break
+
             elif key == ord("s"):
-                save_event_image(
-                    final_frame,
-                    "MANUAL",
-                    confidence=1.0,
-                    alarm_triggered=alarm.active.is_set(),
-                )
+
+                timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+                image_path = GENERAL_OUTPUT_DIR / f"Manual_{timestamp}.jpg"
+                cv2.imwrite(str(image_path), final_frame)
+                print("\nScreenshot saved:", image_path)
+                firebase.record_evidence("MANUAL")
 
     finally:
+
         alarm.stop()
+
+        firebase.stop()
+
         camera_stream.stop()
-        dashboard_bridge.stop()
+
         cv2.destroyAllWindows()
 
         print("\n====================================================")
@@ -1211,14 +1329,17 @@ def start_monitoring():
 # =====================================================================
 
 if __name__ == "__main__":
+
     try:
         start_monitoring()
+
     except KeyboardInterrupt:
         print("\nApplication interrupted.")
+
     except Exception as error:
         print("\nAPPLICATION ERROR:")
         print(error)
+
     finally:
         alarm.stop()
-        dashboard_bridge.stop()
         cv2.destroyAllWindows()

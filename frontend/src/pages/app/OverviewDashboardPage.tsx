@@ -52,6 +52,7 @@ export const OverviewDashboardPage: React.FC<{ plantId: number }> = ({ plantId }
   const { subscribe } = useWebSocket();
   const [summary, setSummary] = useState<any>(null);
   const [visionStatus, setVisionStatus] = useState<any>(null);
+  const [rtdbEvents, setRtdbEvents] = useState<any[]>([]);
   const [trendData, setTrendData] = useState<any[]>([]);
   const [selectedMetric, setSelectedMetric] = useState<string>('temperature');
   const [loading, setLoading] = useState<boolean>(true);
@@ -91,12 +92,23 @@ export const OverviewDashboardPage: React.FC<{ plantId: number }> = ({ plantId }
         setVisionStatus(payload);
       }
     });
+    const unsubFbEvents = subscribeFirebase('events', (payload: any) => {
+      if (payload && typeof payload === 'object') {
+        const list = Object.values(payload as Record<string, any>)
+          .filter((ev) => !ev?.plant_id || ev.plant_id === plantId)
+          .sort((a, b) => (b?.started_at_ms || 0) - (a?.started_at_ms || 0));
+        setRtdbEvents(list.slice(0, 8));
+      } else {
+        setRtdbEvents([]);
+      }
+    });
     const interval = setInterval(fetchDashboardData, 8000);
     return () => {
       unsubInc();
       unsubIncUp();
       unsubVis();
       unsubFbVis();
+      unsubFbEvents();
       clearInterval(interval);
     };
   }, [plantId, selectedMetric]);
@@ -402,6 +414,9 @@ export const OverviewDashboardPage: React.FC<{ plantId: number }> = ({ plantId }
           </div>
 
           <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono">
+            <span className="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 text-blue-300 font-bold">
+              {visionStatus?.device_id || 'camera_1'}
+            </span>
             <span className={`px-2.5 py-1 rounded-lg border font-bold ${
               visionStatus?.camera_connected
                 ? 'bg-emerald-950/60 text-emerald-400 border-emerald-800'
@@ -462,7 +477,9 @@ export const OverviewDashboardPage: React.FC<{ plantId: number }> = ({ plantId }
               {visionStatus?.ppe?.status_text || 'PPE: NO VIOLATION CLASS DETECTED'}
             </div>
             <div className="text-[11px] text-slate-400 font-mono">
-              Detections: {visionStatus?.ppe?.detections?.length ?? 0} · Alerts: {visionStatus?.evidence_counts?.PPE ?? 0}
+              {visionStatus?.ppe?.violations?.length
+                ? `Violations: ${visionStatus.ppe.violations.join(', ')}`
+                : `Violations: 0 · Alerts: ${visionStatus?.evidence_counts?.PPE ?? 0}`}
             </div>
           </div>
 
@@ -498,10 +515,51 @@ export const OverviewDashboardPage: React.FC<{ plantId: number }> = ({ plantId }
               {visionStatus?.proximity?.status_text || 'PROXIMITY: NO VISUAL RISK'}
             </div>
             <div className="text-[11px] text-slate-400 font-mono">
-              Gap: {visionStatus?.proximity?.closest_gap_ratio != null ? visionStatus.proximity.closest_gap_ratio.toFixed(3) : '—'} · Alerts: {visionStatus?.evidence_counts?.PROXIMITY ?? 0}
+              Gap: {visionStatus?.proximity?.closest_gap_ratio != null ? visionStatus.proximity.closest_gap_ratio.toFixed(3) : '—'} (≤{visionStatus?.proximity?.gap_threshold ?? 0.08}) · Alerts: {visionStatus?.evidence_counts?.PROXIMITY ?? 0}
             </div>
           </div>
         </div>
+
+        {/* Live RTDB Events Feed */}
+        {rtdbEvents.length > 0 && (
+          <div className="pt-3 border-t border-slate-800/80 space-y-2">
+            <div className="text-[11px] font-mono uppercase tracking-wider text-slate-400 font-bold">
+              Live Firebase Vision Event Stream ({rtdbEvents.length})
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+              {rtdbEvents.slice(0, 4).map((ev) => (
+                <div
+                  key={ev.id}
+                  className={`px-3.5 py-2.5 rounded-xl border text-xs flex items-center justify-between gap-2 ${
+                    ev.status === 'ACTIVE'
+                      ? 'bg-rose-950/40 border-rose-700/60 text-rose-200'
+                      : 'bg-slate-950/70 border-slate-800 text-slate-300'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="font-mono font-bold truncate">
+                      [{ev.type}] {ev.title || ev.type}
+                    </div>
+                    <div className="text-[10px] text-slate-400 font-mono truncate">
+                      {ev.started_at ? new Date(ev.started_at).toLocaleString() : '—'}
+                      {ev.confidence ? ` · ${(ev.confidence * 100).toFixed(1)}%` : ''}
+                      {ev.gap_ratio != null ? ` · Gap ${ev.gap_ratio}` : ''}
+                    </div>
+                  </div>
+                  <span
+                    className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold shrink-0 ${
+                      ev.status === 'ACTIVE'
+                        ? 'bg-rose-600 text-white animate-pulse'
+                        : 'bg-emerald-950 text-emerald-400 border border-emerald-800'
+                    }`}
+                  >
+                    {ev.status}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* ── Quick Actions Row ── */}
