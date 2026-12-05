@@ -35,20 +35,59 @@ def get_report_metrics(plant_id: int = Query(default=1), db: Session = Depends(g
             if delta >= 0:
                 res_times_sec.append(delta)
 
-    avg_mtta = round(sum(ack_times_sec) / max(1, len(ack_times_sec)), 1) if ack_times_sec else 18.4
-    avg_mttr = round(sum(res_times_sec) / max(1, len(res_times_sec)) / 60.0, 1) if res_times_sec else 14.2
+    avg_mtta = round(sum(ack_times_sec) / len(ack_times_sec), 1) if ack_times_sec else None
+    avg_mttr = round(sum(res_times_sec) / len(res_times_sec) / 60.0, 1) if res_times_sec else None
 
-    # Devices uptime
+    # Devices uptime (None when no physical IoT devices are registered)
     devices = db.query(Device).filter(Device.plant_id == plant_id).all()
     online_count = sum(1 for d in devices if d.connection_status in ["ONLINE", "NORMAL"])
-    uptime_rate = round((online_count / max(1, len(devices))) * 100, 1)
+    offline_count = sum(1 for d in devices if d.connection_status == "OFFLINE")
+    uptime_rate = round((online_count / len(devices)) * 100, 1) if devices else None
 
     vision_status = build_vision_status_payload(db, plant_id)
-    vision_events_count = db.query(VisionAlertEvent).filter(VisionAlertEvent.plant_id == plant_id).count()
+    vision_events = db.query(VisionAlertEvent).filter(VisionAlertEvent.plant_id == plant_id).all()
+    vision_events_count = len(vision_events)
+
+    # Real false-alarm rate computed from evaluated incidents and vision alerts
+    false_incidents = sum(1 for inc in incidents if inc.status == "FALSE_ALARM")
+    false_vision = sum(1 for ev in vision_events if ev.verification_status == "FALSE_POSITIVE")
+    total_evaluated = total + vision_events_count
+    false_alarm_rate = (
+        round(((false_incidents + false_vision) / total_evaluated) * 100, 1)
+        if total_evaluated > 0
+        else None
+    )
+
+    # Real compliance score computed only when live devices, vision monitoring, or incidents exist
+    has_live_or_historical_data = (
+        len(devices) > 0
+        or total > 0
+        or vision_status["monitor_connected"]
+        or vision_events_count > 0
+        or vision_status["total_evidence_images"] > 0
+    )
+    if has_live_or_historical_data:
+        open_critical = sum(
+            1 for inc in incidents
+            if inc.severity == "CRITICAL" and inc.status in ("NEW", "ACKNOWLEDGED", "RESPONDING")
+        )
+        open_other = sum(
+            1 for inc in incidents
+            if inc.severity in ("HIGH", "MEDIUM") and inc.status in ("NEW", "ACKNOWLEDGED", "RESPONDING")
+        )
+        score = 100.0 - (open_critical * 15.0) - (open_other * 5.0)
+        if vision_status["alarm_active"]:
+            score -= 15.0
+        if devices:
+            score -= (offline_count / len(devices)) * 15.0
+        compliance_score = round(max(0.0, min(100.0, score)), 1)
+    else:
+        compliance_score = None
 
     return {
         "plant_id": plant_id,
         "total_incidents": total,
+        "registered_devices": len(devices),
         "mtta_seconds": avg_mtta,
         "mttr_minutes": avg_mttr,
         "device_uptime_percent": uptime_rate,
@@ -63,8 +102,8 @@ def get_report_metrics(plant_id: int = Query(default=1), db: Session = Depends(g
             "alarm_active": vision_status["alarm_active"],
             "camera_connected": vision_status["camera_connected"],
         },
-        "safety_audit_compliance_score": 99.1,
-        "false_alarm_rate_percent": 2.4,
+        "safety_audit_compliance_score": compliance_score,
+        "false_alarm_rate_percent": false_alarm_rate,
         "generated_at": str(utcnow())
     }
 

@@ -114,7 +114,7 @@ export const OverviewDashboardPage: React.FC<{ plantId: number }> = ({ plantId }
   }, [plantId, selectedMetric]);
 
   const kpis = summary?.kpis;
-  const safetyScore = kpis?.overall_plant_safety_score ?? 0;
+  const safetyScore: number | null = kpis?.overall_plant_safety_score ?? null;
   const totalDevices = kpis?.total_devices ?? 0;
   const onlineDevices = kpis?.online_devices ?? 0;
   const onlinePct = totalDevices > 0 ? Math.round((onlineDevices / totalDevices) * 100) : 0;
@@ -224,14 +224,38 @@ export const OverviewDashboardPage: React.FC<{ plantId: number }> = ({ plantId }
               <ShieldCheck className="w-4 h-4 text-emerald-400" />
             </div>
             <div className="flex items-baseline gap-2">
-              <span className="text-4xl font-black text-white tabular-nums">{safetyScore.toFixed(1)}<span className="text-2xl">%</span></span>
-              <span className="text-xs font-semibold text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full">Compliant</span>
+              <span className="text-4xl font-black text-white tabular-nums">
+                {safetyScore != null ? (
+                  <>
+                    {safetyScore.toFixed(1)}<span className="text-2xl">%</span>
+                  </>
+                ) : (
+                  '—'
+                )}
+              </span>
+              <span className={`text-xs font-semibold px-2 py-0.5 rounded-full border ${
+                safetyScore == null
+                  ? 'text-slate-400 bg-slate-800 border-slate-700'
+                  : safetyScore >= 85
+                  ? 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20'
+                  : safetyScore >= 60
+                  ? 'text-amber-400 bg-amber-500/10 border-amber-500/20'
+                  : 'text-rose-400 bg-rose-500/10 border-rose-500/20'
+              }`}>
+                {safetyScore == null
+                  ? 'Awaiting Live Feed'
+                  : safetyScore >= 85
+                  ? 'Compliant'
+                  : safetyScore >= 60
+                  ? 'Warning'
+                  : 'Critical'}
+              </span>
             </div>
             {/* Progress bar */}
             <div className="h-1.5 w-full rounded-full bg-slate-800 overflow-hidden">
               <div
                 className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-emerald-400 transition-all duration-700"
-                style={{ width: `${safetyScore}%` }}
+                style={{ width: `${safetyScore ?? 0}%` }}
               />
             </div>
             <div className="flex items-center gap-3 text-[11px] font-semibold pt-0.5">
@@ -319,9 +343,9 @@ export const OverviewDashboardPage: React.FC<{ plantId: number }> = ({ plantId }
             <div className="text-4xl font-black text-white tabular-nums">
               {kpis?.workers_on_site ?? 0}
             </div>
-            <div className="flex items-center gap-1.5 text-[11px] text-emerald-400 font-semibold">
+            <div className={`flex items-center gap-1.5 text-[11px] font-semibold ${(kpis?.workers_on_site ?? 0) > 0 ? 'text-emerald-400' : 'text-slate-500'}`}>
               <CheckCircle2 className="w-3 h-3" />
-              {kpis?.workers_on_site != null ? 'All Accounted' : 'Pending Count'}
+              {(kpis?.workers_on_site ?? 0) > 0 ? 'All Accounted' : 'No active check-ins'}
             </div>
           </div>
         </div>
@@ -362,41 +386,53 @@ export const OverviewDashboardPage: React.FC<{ plantId: number }> = ({ plantId }
         </div>
 
         <div className="h-80 w-full">
-          <ResponsiveContainer width="100%" height="100%">
-            <AreaChart data={trendData} margin={{ top: 4, right: 16, left: -10, bottom: 0 }}>
-              <defs>
-                <linearGradient id="metricGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%"  stopColor={activeMeta.color} stopOpacity={0.35} />
-                  <stop offset="95%" stopColor={activeMeta.color} stopOpacity={0} />
-                </linearGradient>
-              </defs>
-              <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" vertical={false} />
-              <XAxis
-                dataKey="time"
-                stroke="#334155"
-                tick={{ fontSize: 10, fill: '#64748b' }}
-                tickLine={false}
-                axisLine={false}
-              />
-              <YAxis
-                stroke="#334155"
-                tick={{ fontSize: 10, fill: '#64748b' }}
-                tickLine={false}
-                axisLine={false}
-              />
-              <Tooltip content={<CustomTooltip />} />
-              <Area
-                type="monotone"
-                dataKey="value"
-                stroke={activeMeta.color}
-                strokeWidth={2.5}
-                fillOpacity={1}
-                fill="url(#metricGrad)"
-                dot={false}
-                activeDot={{ r: 5, fill: activeMeta.color, strokeWidth: 2, stroke: '#0f172a' }}
-              />
-            </AreaChart>
-          </ResponsiveContainer>
+          {trendData.length === 0 ? (
+            <div className="h-full w-full rounded-xl bg-slate-950/60 border border-slate-800/80 flex flex-col items-center justify-center text-center px-6">
+              <Activity className="w-8 h-8 text-slate-600 mb-2" />
+              <div className="text-sm font-semibold text-slate-300">
+                No {activeMeta.label} Telemetry Recorded Yet
+              </div>
+              <p className="text-xs text-slate-500 mt-1 max-w-md">
+                Live sensor trend charts will populate automatically once physical IoT sensor nodes stream {activeMeta.label.toLowerCase()} readings ({activeMeta.unit}).
+              </p>
+            </div>
+          ) : (
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart data={trendData} margin={{ top: 4, right: 16, left: -10, bottom: 0 }}>
+                <defs>
+                  <linearGradient id="metricGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%"  stopColor={activeMeta.color} stopOpacity={0.35} />
+                    <stop offset="95%" stopColor={activeMeta.color} stopOpacity={0} />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" vertical={false} />
+                <XAxis
+                  dataKey="time"
+                  stroke="#334155"
+                  tick={{ fontSize: 10, fill: '#64748b' }}
+                  tickLine={false}
+                  axisLine={false}
+                />
+                <YAxis
+                  stroke="#334155"
+                  tick={{ fontSize: 10, fill: '#64748b' }}
+                  tickLine={false}
+                  axisLine={false}
+                />
+                <Tooltip content={<CustomTooltip />} />
+                <Area
+                  type="monotone"
+                  dataKey="value"
+                  stroke={activeMeta.color}
+                  strokeWidth={2.5}
+                  fillOpacity={1}
+                  fill="url(#metricGrad)"
+                  dot={false}
+                  activeDot={{ r: 5, fill: activeMeta.color, strokeWidth: 2, stroke: '#0f172a' }}
+                />
+              </AreaChart>
+            </ResponsiveContainer>
+          )}
         </div>
       </div>
 

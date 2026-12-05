@@ -184,43 +184,59 @@ export const ReportsPage: React.FC<{ plantId: number }> = ({ plantId }) => {
         <div className="p-4 rounded-2xl bg-slate-900/90 border border-slate-800 shadow-lg relative overflow-hidden">
           <div className="flex items-center justify-between text-xs font-medium text-slate-400 mb-1.5">
             <span className="uppercase tracking-wider font-mono text-[11px]">Mean Ack Time (MTTA)</span>
-            <Clock className="w-4 h-4 text-emerald-400" />
+            <Clock className={`w-4 h-4 ${metrics?.mtta_seconds != null ? 'text-emerald-400' : 'text-slate-500'}`} />
           </div>
-          <div className="text-3xl font-black font-mono text-emerald-400">
-            {metrics?.mtta_seconds != null ? `${metrics.mtta_seconds}s` : '18.4s'}
+          <div className={`text-3xl font-black font-mono ${metrics?.mtta_seconds != null ? 'text-emerald-400' : 'text-slate-400'}`}>
+            {metrics?.mtta_seconds != null ? `${metrics.mtta_seconds}s` : '—'}
           </div>
-          <div className="flex items-center gap-1 text-[11px] text-emerald-400 font-semibold mt-1">
-            <CheckCircle2 className="w-3 h-3" />
-            <span>Target &lt; 45s SLA (Compliant)</span>
-          </div>
+          {metrics?.mtta_seconds != null ? (
+            <div className={`flex items-center gap-1 text-[11px] font-semibold mt-1 ${metrics.mtta_seconds <= 45 ? 'text-emerald-400' : 'text-amber-400'}`}>
+              <CheckCircle2 className="w-3 h-3" />
+              <span>{metrics.mtta_seconds <= 45 ? 'Target < 45s SLA (Compliant)' : 'Exceeds 45s SLA Target'}</span>
+            </div>
+          ) : (
+            <div className="text-[11px] text-slate-500 mt-1">
+              No acknowledged incidents yet
+            </div>
+          )}
         </div>
 
         {/* MTTR */}
         <div className="p-4 rounded-2xl bg-slate-900/90 border border-slate-800 shadow-lg relative overflow-hidden">
           <div className="flex items-center justify-between text-xs font-medium text-slate-400 mb-1.5">
             <span className="uppercase tracking-wider font-mono text-[11px]">Mean Resolve Time (MTTR)</span>
-            <Activity className="w-4 h-4 text-blue-400" />
+            <Activity className={`w-4 h-4 ${metrics?.mttr_minutes != null ? 'text-blue-400' : 'text-slate-500'}`} />
           </div>
-          <div className="text-3xl font-black font-mono text-blue-400">
-            {metrics?.mttr_minutes != null ? `${metrics.mttr_minutes}m` : '14.2m'}
+          <div className={`text-3xl font-black font-mono ${metrics?.mttr_minutes != null ? 'text-blue-400' : 'text-slate-400'}`}>
+            {metrics?.mttr_minutes != null ? `${metrics.mttr_minutes}m` : '—'}
           </div>
-          <div className="flex items-center gap-1 text-[11px] text-blue-400 font-semibold mt-1">
-            <CheckCircle2 className="w-3 h-3" />
-            <span>Target &lt; 30m SLA (Compliant)</span>
-          </div>
+          {metrics?.mttr_minutes != null ? (
+            <div className={`flex items-center gap-1 text-[11px] font-semibold mt-1 ${metrics.mttr_minutes <= 30 ? 'text-blue-400' : 'text-amber-400'}`}>
+              <CheckCircle2 className="w-3 h-3" />
+              <span>{metrics.mttr_minutes <= 30 ? 'Target < 30m SLA (Compliant)' : 'Exceeds 30m SLA Target'}</span>
+            </div>
+          ) : (
+            <div className="text-[11px] text-slate-500 mt-1">
+              No resolved incidents yet
+            </div>
+          )}
         </div>
 
         {/* Sensor Uptime */}
         <div className="p-4 rounded-2xl bg-slate-900/90 border border-slate-800 shadow-lg relative overflow-hidden">
           <div className="flex items-center justify-between text-xs font-medium text-slate-400 mb-1.5">
             <span className="uppercase tracking-wider font-mono text-[11px]">Sensor Uptime</span>
-            <Layers className="w-4 h-4 text-purple-400" />
+            <Layers className={`w-4 h-4 ${metrics?.device_uptime_percent != null ? 'text-purple-400' : 'text-slate-500'}`} />
           </div>
-          <div className="text-3xl font-black font-mono text-purple-400">
-            {metrics?.device_uptime_percent != null ? `${metrics.device_uptime_percent}%` : '98.5%'}
+          <div className={`text-3xl font-black font-mono ${metrics?.device_uptime_percent != null ? 'text-purple-400' : 'text-slate-400'}`}>
+            {metrics?.device_uptime_percent != null ? `${metrics.device_uptime_percent}%` : '—'}
           </div>
-          <div className="text-[11px] text-slate-400 mt-1">
-            Continuous telemetry feed
+          <div className="text-[11px] text-slate-500 mt-1">
+            {metrics?.device_uptime_percent != null
+              ? 'Continuous telemetry feed'
+              : metrics?.vision_metrics?.camera_connected
+              ? 'Camera online · 0 IoT sensors registered'
+              : 'No IoT sensors registered'}
           </div>
         </div>
 
@@ -228,13 +244,13 @@ export const ReportsPage: React.FC<{ plantId: number }> = ({ plantId }) => {
         <div className="p-4 rounded-2xl bg-slate-900/90 border border-slate-800 shadow-lg relative overflow-hidden">
           <div className="flex items-center justify-between text-xs font-medium text-slate-400 mb-1.5">
             <span className="uppercase tracking-wider font-mono text-[11px]">False Alarm Rate</span>
-            <AlertTriangle className="w-4 h-4 text-amber-400" />
+            <AlertTriangle className={`w-4 h-4 ${metrics?.false_alarm_rate_percent != null ? 'text-amber-400' : 'text-slate-500'}`} />
           </div>
-          <div className="text-3xl font-black font-mono text-amber-400">
-            {metrics?.false_alarm_rate_percent != null ? `${metrics.false_alarm_rate_percent}%` : '2.4%'}
+          <div className={`text-3xl font-black font-mono ${metrics?.false_alarm_rate_percent != null ? 'text-amber-400' : 'text-slate-400'}`}>
+            {metrics?.false_alarm_rate_percent != null ? `${metrics.false_alarm_rate_percent}%` : '—'}
           </div>
-          <div className="text-[11px] text-slate-400 mt-1">
-            Target: &lt; 5.0% threshold
+          <div className="text-[11px] text-slate-500 mt-1">
+            {metrics?.false_alarm_rate_percent != null ? 'Target: < 5.0% threshold' : 'No evaluated events yet'}
           </div>
         </div>
       </div>
@@ -323,8 +339,12 @@ export const ReportsPage: React.FC<{ plantId: number }> = ({ plantId }) => {
               </h3>
               <p className="text-xs text-slate-400 mt-0.5">Classification breakdown and workflow lifecycle</p>
             </div>
-            <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-              Audit Score: {metrics?.safety_audit_compliance_score ?? 99.1}%
+            <span className={`font-mono text-xs font-bold px-2 py-0.5 rounded border ${
+              metrics?.safety_audit_compliance_score != null
+                ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
+                : 'bg-slate-800 text-slate-400 border-slate-700'
+            }`}>
+              Audit Score: {metrics?.safety_audit_compliance_score != null ? `${metrics.safety_audit_compliance_score}%` : 'Standby'}
             </span>
           </div>
 

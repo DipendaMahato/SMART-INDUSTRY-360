@@ -1,59 +1,63 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
-  Cpu,
-  Wifi,
-  WifiOff,
   Radio,
-  FlaskConical,
   LogOut,
-  User as UserIcon,
   ShieldAlert,
   ChevronDown,
   Building2,
-  CheckCircle2,
-  AlertTriangle,
   Database,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useWebSocket } from '../../context/WebSocketContext';
-import { subscribeFirebaseConnection } from '../../services/firebase';
+import { subscribe as subscribeFirebase, subscribeFirebaseConnection } from '../../services/firebase';
 import { api } from '../../services/api';
 
 interface AppHeaderProps {
-  onToggleSimulator: () => void;
   selectedPlantId: number;
   onSelectPlant: (id: number) => void;
   unackedCount?: number;
 }
 
 export const AppHeader: React.FC<AppHeaderProps> = ({
-  onToggleSimulator,
   selectedPlantId,
   onSelectPlant,
-  unackedCount = 0,
 }) => {
-  const { user, role, logout } = useAuth();
+  const { user, role } = useAuth();
   const { isConnected } = useWebSocket();
   const navigate = useNavigate();
   const [showUserMenu, setShowUserMenu] = useState(false);
   const [firebaseConnected, setFirebaseConnected] = useState(false);
   const [backendFirebaseEnabled, setBackendFirebaseEnabled] = useState(false);
+  const [plants, setPlants] = useState<{ id: number; name: string }[]>([
+    { id: 1, name: 'Plant 1' },
+  ]);
 
   useEffect(() => {
     const unsubFb = subscribeFirebaseConnection((connected) => {
       setFirebaseConnected(connected);
     });
+    const unsubPlants = subscribeFirebase('plants', (payload: any) => {
+      if (!payload) return;
+      const rawList = Array.isArray(payload) ? payload : Object.values(payload);
+      const parsed = rawList
+        .filter((p: any) => p && p.id != null && p.name)
+        .map((p: any) => ({
+          id: Number(p.id),
+          name: p.code ? `${p.name} (${p.code})` : String(p.name),
+        }));
+      if (parsed.length > 0) {
+        setPlants(parsed);
+      }
+    });
     api.getFirebaseStatus(false)
       .then((res) => setBackendFirebaseEnabled(Boolean(res?.enabled)))
       .catch(() => {});
-    return () => unsubFb();
+    return () => {
+      unsubFb();
+      unsubPlants();
+    };
   }, []);
-
-  const plants = [
-    { id: 1, name: 'Detroit Advanced Powertrain (DET-01)' },
-    { id: 2, name: 'Houston Petrochemical Complex (HOU-02)' },
-  ];
 
   return (
     <header className="sticky top-0 z-30 h-16 w-full bg-slate-900/95 border-b border-slate-800 flex items-center justify-between px-4 sm:px-6 backdrop-blur-md">
@@ -85,7 +89,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
         </div>
       </div>
 
-      {/* Right: WS Status, Simulator Toggle, Notifications, User */}
+      {/* Right: Firebase Status, WS Status, User */}
       <div className="flex items-center gap-3">
         {/* Live Firebase RTDB Status indicator */}
         <div
@@ -127,17 +131,6 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
             </>
           )}
         </div>
-
-        {/* Interactive Simulator Trigger Button */}
-        <button
-          onClick={onToggleSimulator}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-950/70 hover:bg-indigo-900/80 text-indigo-300 border border-indigo-700/60 transition-all shadow-sm shadow-indigo-950"
-          title="Open interactive industrial hazard and hardware simulator"
-        >
-          <FlaskConical className="w-3.5 h-3.5 text-indigo-400" />
-          <span className="hidden sm:inline">Simulator Controls</span>
-        </button>
-
 
         {/* User Account / Role Menu */}
         <div className="relative">

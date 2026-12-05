@@ -229,8 +229,8 @@ export const LiveMonitoringPage: React.FC<{ plantId: number }> = ({ plantId }) =
             {totalNodes}
           </div>
           <div className="text-[11px] text-slate-400 mt-1 flex items-center gap-1.5">
-            <span className="w-1.5 h-1.5 rounded-full bg-blue-400" />
-            <span>Telemetry polling active</span>
+            <span className={`w-1.5 h-1.5 rounded-full ${totalNodes > 0 ? 'bg-blue-400' : 'bg-slate-600'}`} />
+            <span>{totalNodes > 0 ? 'Telemetry polling active' : 'No IoT sensors registered'}</span>
           </div>
         </div>
 
@@ -238,13 +238,13 @@ export const LiveMonitoringPage: React.FC<{ plantId: number }> = ({ plantId }) =
         <div className="p-4 rounded-2xl bg-slate-900/90 border border-slate-800 shadow-lg relative overflow-hidden">
           <div className="flex items-center justify-between text-xs font-medium text-slate-400 mb-1.5">
             <span className="uppercase tracking-wider font-mono text-[11px]">Normal Baseline</span>
-            <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+            <CheckCircle2 className={`w-4 h-4 ${nominalCount > 0 ? 'text-emerald-400' : 'text-slate-500'}`} />
           </div>
-          <div className="text-3xl font-black font-mono text-emerald-400">
+          <div className={`text-3xl font-black font-mono ${nominalCount > 0 ? 'text-emerald-400' : 'text-slate-400'}`}>
             {nominalCount}
           </div>
           <div className="text-[11px] text-slate-400 mt-1">
-            Safe operating parameters
+            {totalNodes > 0 ? 'Safe operating parameters' : 'Awaiting physical sensors'}
           </div>
         </div>
 
@@ -258,7 +258,7 @@ export const LiveMonitoringPage: React.FC<{ plantId: number }> = ({ plantId }) =
             {warningCount}
           </div>
           <div className="text-[11px] text-slate-400 mt-1">
-            {warningCount > 0 ? 'Approaching max limit' : 'Zero active warnings'}
+            {warningCount > 0 ? 'Approaching max limit' : totalNodes > 0 ? 'Zero active warnings' : 'No active sensor alerts'}
           </div>
         </div>
 
@@ -272,7 +272,7 @@ export const LiveMonitoringPage: React.FC<{ plantId: number }> = ({ plantId }) =
             {criticalCount}
           </div>
           <div className="text-[11px] text-slate-400 mt-1">
-            {criticalCount > 0 ? 'Hazard safety threshold triggered' : 'All channels within limit'}
+            {criticalCount > 0 ? 'Hazard safety threshold triggered' : totalNodes > 0 ? 'All channels within limit' : 'No active sensor breaches'}
           </div>
         </div>
       </div>

@@ -39,8 +39,8 @@ def get_dashboard_summary(plant_id: int = Query(default=1), db: Session = Depend
     ).count()
 
     gateway = db.query(GatewayHealth).filter(GatewayHealth.plant_id == plant_id).first()
-    gw_status = gateway.status if gateway else "HEALTHY"
-    gw_ping = gateway.ping_latency_ms if gateway else 4.1
+    gw_status = gateway.status if gateway else "STANDBY"
+    gw_ping = gateway.ping_latency_ms if gateway else None
 
     # Recent 6 hours trend samples
     cutoff = utcnow() - datetime.timedelta(hours=6)
@@ -51,6 +51,22 @@ def get_dashboard_summary(plant_id: int = Query(default=1), db: Session = Depend
     zone_hazard_counts = {"CLEAR": 0, "WARNING": 0, "EVACUATE": 0}
     for z in zones:
         zone_hazard_counts[z.hazard_status] = zone_hazard_counts.get(z.hazard_status, 0) + 1
+
+    vision_summary = build_vision_status_payload(db, plant_id)
+
+    # Compute plant safety score only from live connected sources or real active incidents
+    has_live_monitoring = total_devices > 0 or vision_summary["monitor_connected"] or active_critical_incidents > 0 or active_warnings > 0
+    if has_live_monitoring:
+        safety_score = 100.0 - (active_critical_incidents * 20.0) - (active_warnings * 8.0)
+        if vision_summary["fire"]["active"] or vision_summary["fall"]["active"] or vision_summary["proximity"]["active"]:
+            safety_score -= 15.0
+        if vision_summary["ppe"]["violation_active"]:
+            safety_score -= 8.0
+        if total_devices > 0:
+            safety_score -= (offline_devices / total_devices) * 15.0
+        overall_safety_score = round(max(0.0, min(100.0, safety_score)), 1)
+    else:
+        overall_safety_score = None
 
     return {
         "timestamp": str(utcnow()),
@@ -68,12 +84,12 @@ def get_dashboard_summary(plant_id: int = Query(default=1), db: Session = Depend
             "unacknowledged_alerts": unacknowledged_alerts,
             "gateway_status": gw_status,
             "gateway_latency_ms": gw_ping,
-            "overall_plant_safety_score": 98.4 if active_critical_incidents == 0 else max(50.0, 98.4 - (active_critical_incidents * 18.0)),
+            "overall_plant_safety_score": overall_safety_score,
             "zones_clear": zone_hazard_counts["CLEAR"],
             "zones_warning": zone_hazard_counts["WARNING"],
             "zones_evacuate": zone_hazard_counts["EVACUATE"]
         },
-        "vision_summary": build_vision_status_payload(db, plant_id),
+        "vision_summary": vision_summary,
         "recent_readings_sample": [
             {
                 "metric_name": r.metric_name,

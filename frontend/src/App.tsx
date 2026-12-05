@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { BrowserRouter, Routes, Route, Navigate, Outlet } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, Outlet, useOutletContext } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { WebSocketProvider, useWebSocket } from './context/WebSocketContext';
 import { Navbar } from './components/common/Navbar';
@@ -7,7 +7,6 @@ import { Footer } from './components/common/Footer';
 import { AppHeader } from './components/common/AppHeader';
 import { AppSidebar } from './components/common/AppSidebar';
 import { EmergencyBanner } from './components/common/EmergencyBanner';
-import { SimulatorDrawer } from './components/common/SimulatorDrawer';
 import { api } from './services/api';
 
 // Public Pages
@@ -39,7 +38,6 @@ const AppLayout: React.FC = () => {
   const { isAuthenticated, isLoading, user } = useAuth();
   const { subscribe } = useWebSocket();
   const [selectedPlantId, setSelectedPlantId] = useState<number>(user?.plant_id || 1);
-  const [simulatorOpen, setSimulatorOpen] = useState(false);
   const [criticalCount, setCriticalCount] = useState(0);
   const [unackedCount, setUnackedCount] = useState(0);
   const [latestTitle, setLatestTitle] = useState<string | undefined>(undefined);
@@ -100,7 +98,6 @@ const AppLayout: React.FC = () => {
       <AppHeader
         selectedPlantId={selectedPlantId}
         onSelectPlant={setSelectedPlantId}
-        onToggleSimulator={() => setSimulatorOpen(true)}
         unackedCount={unackedCount}
       />
 
@@ -111,21 +108,14 @@ const AppLayout: React.FC = () => {
           <Outlet context={{ plantId: selectedPlantId }} />
         </main>
       </div>
-
-      {/* Interactive Simulator Drawer */}
-      <SimulatorDrawer
-        isOpen={simulatorOpen}
-        onClose={() => setSimulatorOpen(false)}
-        onHazardTriggered={fetchAlertMetrics}
-      />
     </div>
   );
 };
 
 // Route Helpers passing plantId from outlet context
 const PlantRoute: React.FC<{ component: React.ComponentType<{ plantId: number }> }> = ({ component: Component }) => {
-  const [plantId, setPlantId] = useState(1);
-  return <Component plantId={plantId} />;
+  const ctx = useOutletContext<{ plantId: number } | null>();
+  return <Component plantId={ctx?.plantId ?? 1} />;
 };
 
 export const App: React.FC = () => {
