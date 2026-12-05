@@ -20,6 +20,7 @@ import {
   Camera,
 } from 'lucide-react';
 import { api } from '../../services/api';
+import { subscribe as subscribeFirebase } from '../../services/firebase';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { Incident, VisionAlertEvent } from '../../types';
 
@@ -81,6 +82,16 @@ export const ReportsPage: React.FC<{ plantId: number }> = ({ plantId }) => {
 
   useEffect(() => {
     fetchData();
+    const unsubFbEvents = subscribeFirebase('vision_events', () => {
+      fetchData(false);
+    });
+    const unsubFbIncidents = subscribeFirebase('incidents', () => {
+      fetchData(false);
+    });
+    return () => {
+      unsubFbEvents();
+      unsubFbIncidents();
+    };
   }, [plantId]);
 
   // Distributions from backend metrics

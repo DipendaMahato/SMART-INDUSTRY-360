@@ -30,6 +30,7 @@ import {
 } from 'recharts';
 import { Link } from 'react-router-dom';
 import { api } from '../../services/api';
+import { subscribe as subscribeFirebase } from '../../services/firebase';
 import { useAuth } from '../../context/AuthContext';
 import { useWebSocket } from '../../context/WebSocketContext';
 
@@ -85,11 +86,17 @@ export const OverviewDashboardPage: React.FC<{ plantId: number }> = ({ plantId }
     const unsubVis = subscribe('VISION_STATUS_UPDATED', (payload: any) => {
       setVisionStatus(payload);
     });
+    const unsubFbVis = subscribeFirebase(`vision_status/plant_${plantId}`, (payload: any) => {
+      if (payload && typeof payload === 'object') {
+        setVisionStatus(payload);
+      }
+    });
     const interval = setInterval(fetchDashboardData, 8000);
     return () => {
       unsubInc();
       unsubIncUp();
       unsubVis();
+      unsubFbVis();
       clearInterval(interval);
     };
   }, [plantId, selectedMetric]);

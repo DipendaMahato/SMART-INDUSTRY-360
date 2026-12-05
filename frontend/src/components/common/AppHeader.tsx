@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   Cpu,
@@ -13,10 +13,12 @@ import {
   Building2,
   CheckCircle2,
   AlertTriangle,
+  Database,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useWebSocket } from '../../context/WebSocketContext';
-import { NotificationAlert } from '../../types';
+import { subscribeFirebaseConnection } from '../../services/firebase';
+import { api } from '../../services/api';
 
 interface AppHeaderProps {
   onToggleSimulator: () => void;
@@ -35,6 +37,18 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
   const { isConnected } = useWebSocket();
   const navigate = useNavigate();
   const [showUserMenu, setShowUserMenu] = useState(false);
+  const [firebaseConnected, setFirebaseConnected] = useState(false);
+  const [backendFirebaseEnabled, setBackendFirebaseEnabled] = useState(false);
+
+  useEffect(() => {
+    const unsubFb = subscribeFirebaseConnection((connected) => {
+      setFirebaseConnected(connected);
+    });
+    api.getFirebaseStatus(false)
+      .then((res) => setBackendFirebaseEnabled(Boolean(res?.enabled)))
+      .catch(() => {});
+    return () => unsubFb();
+  }, []);
 
   const plants = [
     { id: 1, name: 'Detroit Advanced Powertrain (DET-01)' },
@@ -73,6 +87,25 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
 
       {/* Right: WS Status, Simulator Toggle, Notifications, User */}
       <div className="flex items-center gap-3">
+        {/* Live Firebase RTDB Status indicator */}
+        <div
+          className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-mono border ${
+            firebaseConnected && backendFirebaseEnabled
+              ? 'bg-amber-950/60 text-amber-300 border-amber-700/60'
+              : 'bg-slate-800/80 text-slate-400 border-slate-700'
+          }`}
+          title={
+            firebaseConnected && backendFirebaseEnabled
+              ? 'Connected to Firebase Realtime Database (smart-industry-90b78)'
+              : 'Checking Firebase Realtime Database connection...'
+          }
+        >
+          <Database className={`w-3 h-3 ${firebaseConnected && backendFirebaseEnabled ? 'text-amber-400' : 'text-slate-500'}`} />
+          <span className="hidden lg:inline font-semibold">
+            {firebaseConnected && backendFirebaseEnabled ? 'FIREBASE RTDB' : 'FIREBASE'}
+          </span>
+        </div>
+
         {/* Live WebSocket Status indicator */}
         <div
           className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-mono border ${

@@ -169,4 +169,11 @@ export const api = {
   deleteVisionEvent: (id: number) => request<any>(`/vision/events/${id}`, { method: 'DELETE' }),
   clearAllVisionEvents: (plantId = 1) =>
     request<any>(`/vision/events/clear-all?plant_id=${plantId}`, { method: 'DELETE' }),
+
+  // Firebase Realtime Database
+  getFirebaseStatus: (verifyConnection = false) =>
+    request<any>(`/firebase/status?verify_connection=${verifyConnection}`),
+  syncFirebase: (plantId = 1) =>
+    request<any>(`/firebase/sync?plant_id=${plantId}`, { method: 'POST' }),
+  getFirebaseSnapshot: () => request<any>('/firebase/snapshot'),
 };

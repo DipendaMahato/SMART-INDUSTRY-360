@@ -80,10 +80,34 @@ export const subscribe = (
   callback: (data: unknown) => void
 ): Unsubscribe => {
   const reference = ref(db, path);
-  const unsubscribe: Unsubscribe = onValue(reference, (snapshot: DataSnapshot) => {
-    callback(snapshot.val());
-  });
+  const unsubscribe: Unsubscribe = onValue(
+    reference,
+    (snapshot: DataSnapshot) => {
+      callback(snapshot.val());
+    },
+    (error) => {
+      console.warn(`Firebase subscribe(${path}) warning:`, error.message);
+    }
+  );
   return unsubscribe;
+};
+
+/**
+ * Subscribe to Firebase Realtime Database live connection state (.info/connected).
+ */
+export const subscribeFirebaseConnection = (
+  callback: (connected: boolean) => void
+): Unsubscribe => {
+  const connRef = ref(db, ".info/connected");
+  return onValue(
+    connRef,
+    (snapshot: DataSnapshot) => {
+      callback(Boolean(snapshot.val()));
+    },
+    () => {
+      callback(false);
+    }
+  );
 };
 
 /**

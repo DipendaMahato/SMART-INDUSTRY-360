@@ -14,6 +14,7 @@ from backend.schemas import (
 )
 from backend.websocket_manager import ws_manager
 from backend.notifications_engine import notification_engine
+from backend.firebase_admin import writeData, deleteData
 
 router = APIRouter(prefix="/vision", tags=["YOLO11 Vision Safety Monitoring"])
 
@@ -223,6 +224,7 @@ async def update_vision_status(payload: VisionStatusIngest, db: Session = Depend
     })
 
     status_payload = build_vision_status_payload(db, payload.plant_id)
+    writeData(f"vision_status/plant_{payload.plant_id}", status_payload)
     await ws_manager.broadcast("VISION_STATUS_UPDATED", status_payload)
     return status_payload
 
@@ -321,6 +323,25 @@ async def record_vision_event(payload: VisionEventIngest, db: Session = Depends(
                 "status": incident.status,
                 "zone_id": incident.zone_id,
             })
+
+    writeData(f"vision_events/{ev.id}", {
+        "id": ev.id,
+        "plant_id": ev.plant_id,
+        "event_type": ev.event_type,
+        "severity": ev.severity,
+        "model_name": ev.model_name,
+        "status_label": ev.status_label,
+        "confidence": ev.confidence,
+        "gap_ratio": ev.gap_ratio,
+        "detections": payload.detections,
+        "image_filename": ev.image_filename,
+        "image_folder": ev.image_folder,
+        "image_url": ev.image_url,
+        "alarm_triggered": ev.alarm_triggered,
+        "verification_status": ev.verification_status,
+        "created_at": ev.created_at,
+    })
+    writeData(f"vision_status/plant_{payload.plant_id}", build_vision_status_payload(db, payload.plant_id))
 
     await ws_manager.broadcast("VISION_EVENT_RECORDED", {
         "id": ev.id,
@@ -450,6 +471,10 @@ async def verify_vision_event(
     db.commit()
     db.refresh(ev)
 
+    writeData(f"vision_events/{ev.id}/verification_status", ev.verification_status)
+    if ev.notes:
+        writeData(f"vision_events/{ev.id}/notes", ev.notes)
+
     await ws_manager.broadcast("VISION_EVENT_VERIFIED", {
         "id": ev.id,
         "verification_status": ev.verification_status,
@@ -461,6 +486,7 @@ async def verify_vision_event(
 def clear_all_vision_events(plant_id: int = Query(default=1), db: Session = Depends(get_db)):
     deleted = db.query(VisionAlertEvent).filter(VisionAlertEvent.plant_id == plant_id).delete(synchronize_session=False)
     db.commit()
+    writeData("vision_events", {})
     return {"message": f"Cleared {deleted} vision event records"}
 
 
@@ -471,4 +497,5 @@ def delete_vision_event(event_id: int, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="Vision event not found")
     db.delete(ev)
     db.commit()
+    deleteData(f"vision_events/{event_id}")
     return {"message": f"Vision event #{event_id} deleted"}

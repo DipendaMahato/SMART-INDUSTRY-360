@@ -29,6 +29,9 @@ from backend.routers.audit_routes import router as audit_router
 from backend.routers.settings_routes import router as settings_router
 from backend.routers.simulator_routes import router as simulator_router
 from backend.routers.vision_routes import router as vision_router
+from backend.routers.firebase_routes import router as firebase_router
+from backend.firebase_admin import is_firebase_enabled
+from backend.firebase_sync import sync_database_to_firebase
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
 logger = logging.getLogger("smart_industry.app")
@@ -44,6 +47,8 @@ async def lifespan(app: FastAPI):
     db = SessionLocal()
     try:
         seed_database(db)
+        if is_firebase_enabled():
+            sync_database_to_firebase(db, plant_id=1)
     finally:
         db.close()
 
@@ -101,7 +106,8 @@ def health_check():
         "service": "Smart Industry 360 Enterprise API Gateway",
         "version": settings.VERSION,
         "timestamp": str(utcnow()),
-        "simulation_enabled": settings.SIMULATION_ENABLED
+        "simulation_enabled": settings.SIMULATION_ENABLED,
+        "firebase_enabled": is_firebase_enabled(),
     }
 
 # Register Routers
@@ -124,3 +130,4 @@ app.include_router(audit_router, prefix=api_v1)
 app.include_router(settings_router, prefix=api_v1)
 app.include_router(simulator_router, prefix=api_v1)
 app.include_router(vision_router, prefix=api_v1)
+app.include_router(firebase_router, prefix=api_v1)

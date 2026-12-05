@@ -249,3 +249,18 @@ def test_vision_status_and_events_lifecycle():
         "fps": 0.0,
         "detection_count": 0,
     })
+
+def test_firebase_status_and_snapshot():
+    res = client.get("/api/v1/firebase/status?verify_connection=true")
+    assert res.status_code == 200
+    data = res.json()
+    assert data["enabled"] is True
+    assert data["project_id"] == "smart-industry-90b78"
+    assert data["roundtrip_ok"] is True
+
+    snap = client.get("/api/v1/firebase/snapshot")
+    assert snap.status_code == 200
+    snap_data = snap.json()
+    assert snap_data["enabled"] is True
+    assert "plants" in snap_data["collections"]
+    assert "vision_status" in snap_data["collections"]

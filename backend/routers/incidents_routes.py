@@ -6,7 +6,7 @@ from backend.schemas import IncidentCreate, IncidentUpdate, IncidentOut
 from backend.auth import get_current_user, require_roles
 from backend.notifications_engine import notification_engine
 from backend.websocket_manager import ws_manager
-from backend.firebase_admin import writeData
+from backend.firebase_admin import writeData, deleteData
 
 router = APIRouter(prefix="/incidents", tags=["Incidents"])
 
@@ -293,4 +293,10 @@ def delete_incident(
     )
     db.add(audit)
     db.commit()
+    try:
+        deleteData(f"incidents/{inc_num}")
+        if active_in_zone == 0:
+            writeData(f"zones/{zone_id}/hazard_status", "CLEAR")
+    except Exception:
+        pass
     return {"message": f"Incident {inc_num} successfully deleted"}
