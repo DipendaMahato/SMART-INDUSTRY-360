@@ -173,7 +173,11 @@ export const api = {
   // Firebase Realtime Database
   getFirebaseStatus: (verifyConnection = false) =>
     request<any>(`/firebase/status?verify_connection=${verifyConnection}`),
+  performFirebaseHandshake: (plantId = 1) =>
+    request<any>(`/firebase/handshake?plant_id=${plantId}`, { method: 'POST' }),
   syncFirebase: (plantId = 1) =>
     request<any>(`/firebase/sync?plant_id=${plantId}`, { method: 'POST' }),
   getFirebaseSnapshot: () => request<any>('/firebase/snapshot'),
+  getRtdbEventImage: (eventId: string) =>
+    request<any>(`/firebase/event-image/${encodeURIComponent(eventId)}`),
 };

@@ -9,6 +9,8 @@ import {
   VolumeX,
   Activity,
   Gauge,
+  Image as ImageIcon,
+  X,
 } from 'lucide-react';
 import { api } from '../../services/api';
 import { VisionAlertEvent } from '../../types';
@@ -21,6 +23,27 @@ export const ReportsPage: React.FC<{ plantId: number }> = ({ plantId }) => {
   const [visionStatus, setVisionStatus] = useState<any>(null);
   const [rtdbEvents, setRtdbEvents] = useState<any[]>([]);
   const [refreshing, setRefreshing] = useState(false);
+  const [snapshotPreview, setSnapshotPreview] = useState<{ title: string; imageUrl: string; capturedAt?: string } | null>(null);
+  const [loadingSnapshotId, setLoadingSnapshotId] = useState<string | null>(null);
+
+  const openRtdbSnapshot = async (ev: any) => {
+    try {
+      setLoadingSnapshotId(ev.id);
+      const res = await api.getRtdbEventImage(ev.id);
+      const imageUrl = res?.image_data_url || res?.image_url;
+      if (imageUrl) {
+        setSnapshotPreview({
+          title: `[${ev.type}] ${ev.title || ev.type}`,
+          imageUrl,
+          capturedAt: res?.captured_at || ev.started_at,
+        });
+      }
+    } catch {
+      // No snapshot stored for this event
+    } finally {
+      setLoadingSnapshotId(null);
+    }
+  };
 
   const fetchData = async (isManual = false) => {
     if (isManual) setRefreshing(true);
@@ -237,6 +260,7 @@ export const ReportsPage: React.FC<{ plantId: number }> = ({ plantId }) => {
                     <th className="pb-2">Confidence / Gap</th>
                     <th className="pb-2">Started</th>
                     <th className="pb-2">Ended</th>
+                    <th className="pb-2 text-right">Snapshot</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800/60">
@@ -260,6 +284,17 @@ export const ReportsPage: React.FC<{ plantId: number }> = ({ plantId }) => {
                       </td>
                       <td className="py-2.5 font-mono text-[11px] text-slate-400">
                         {ev.ended_at ? new Date(ev.ended_at).toLocaleString() : 'Ongoing'}
+                      </td>
+                      <td className="py-2.5 text-right">
+                        <button
+                          type="button"
+                          onClick={() => openRtdbSnapshot(ev)}
+                          disabled={loadingSnapshotId === ev.id}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-900 hover:bg-blue-600/20 border border-slate-700 hover:border-blue-500/40 text-blue-300 text-[11px] font-mono transition-colors disabled:opacity-50"
+                        >
+                          <ImageIcon className="w-3 h-3" />
+                          <span>{loadingSnapshotId === ev.id ? '...' : 'View'}</span>
+                        </button>
                       </td>
                     </tr>
                   ))}
@@ -324,6 +359,44 @@ export const ReportsPage: React.FC<{ plantId: number }> = ({ plantId }) => {
           </table>
         </div>
       </div>
+
+      {/* Snapshot Preview Modal */}
+      {snapshotPreview && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setSnapshotPreview(null)}
+        >
+          <div
+            className="max-w-2xl w-full rounded-2xl bg-slate-900 border border-slate-700 shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
+              <div>
+                <div className="text-sm font-bold text-white font-mono">{snapshotPreview.title}</div>
+                {snapshotPreview.capturedAt && (
+                  <div className="text-[11px] text-slate-400 font-mono">
+                    Captured: {new Date(snapshotPreview.capturedAt).toLocaleString()}
+                  </div>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setSnapshotPreview(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-4 bg-slate-950 flex justify-center">
+              <img
+                src={snapshotPreview.imageUrl}
+                alt={snapshotPreview.title}
+                className="max-h-[70vh] rounded-xl border border-slate-800 object-contain"
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

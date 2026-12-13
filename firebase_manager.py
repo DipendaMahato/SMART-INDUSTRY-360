@@ -56,6 +56,8 @@ class FirebaseReporter:
         self._thread: threading.Thread | None = None
         self._last_live_push = 0.0
         self._last_live_signature: Any = None
+        self.handshake_ok = False
+        self.handshake_latency_ms: float | None = None
 
         # Active event state keyed by event_type ("FIRE", "PPE", "FALL", "PROXIMITY")
         self._active_events: dict[str, dict] = {}
@@ -117,6 +119,41 @@ class FirebaseReporter:
             except Exception:
                 pass
 
+    def verify_handshake(self) -> bool:
+        """Verify live write/read roundtrip handshake against Firebase RTDB."""
+        if not self.enabled or self._root_ref is None:
+            self.handshake_ok = False
+            return False
+        probe_path = f"_health_probe/vision_plant_{self.plant_id}"
+        started = time.perf_counter()
+        try:
+            probe_ref = self._root_ref.child(probe_path)
+            probe_ref.set({
+                "status": "OK",
+                "device_id": self.device_id,
+                "plant_id": self.plant_id,
+                "checked_at": _utc_iso(),
+            })
+            read_back = probe_ref.get()
+            probe_ref.delete()
+            latency = round((time.perf_counter() - started) * 1000, 1)
+            ok = isinstance(read_back, dict) and read_back.get("status") == "OK"
+            self.handshake_ok = ok
+            self.handshake_latency_ms = latency if ok else None
+            if ok:
+                print(
+                    f"[FirebaseReporter] Handshake VERIFIED -> {self.database_url} "
+                    f"(plant_{self.plant_id}, {latency} ms)"
+                )
+            else:
+                print("[FirebaseReporter] Handshake failed: read-back verification mismatch.")
+            return ok
+        except Exception as exc:
+            self.handshake_ok = False
+            self.handshake_latency_ms = None
+            print(f"[FirebaseReporter] Handshake FAILED ({exc}). Check internet/DNS connectivity.")
+            return False
+
     def _worker(self):
         while self._running.is_set() or not self._queue.empty():
             try:
@@ -126,27 +163,46 @@ class FirebaseReporter:
             try:
                 if self._root_ref is not None:
                     ref = self._root_ref.child(path) if path else self._root_ref
-                    if op == "set":
-                        ref.set(payload)
-                    elif op == "update":
-                        ref.update(payload)
-            except Exception as exc:
-                print(f"FirebaseReporter write error ({path}): {exc}")
+                    for attempt in range(2):
+                        try:
+                            if op == "set":
+                                ref.set(payload)
+                            elif op == "update":
+                                ref.update(payload)
+                            break
+                        except Exception as exc:
+                            if attempt == 0:
+                                time.sleep(0.3)
+                                continue
+                            print(f"FirebaseReporter write error ({path}): {exc}")
             finally:
                 self._queue.task_done()
 
     def start(self):
         if not self.enabled:
             return
+        self.verify_handshake()
         self._running.set()
         self._thread = threading.Thread(target=self._worker, daemon=True)
         self._thread.start()
+        self._enqueue(
+            "update",
+            f"vision_status/plant_{self.plant_id}",
+            {
+                "plant_id": self.plant_id,
+                "device_id": self.device_id,
+                "monitor_connected": True,
+                "camera_connected": False,
+                "handshake_ok": self.handshake_ok,
+                "last_updated": _utc_iso(),
+            },
+        )
 
     def publish_models(self, models_info: list[dict]):
         if not self.enabled:
             return
-        models_map = {str(m["model_number"]): m for m in models_info}
-        self._enqueue("set", "ai_models", models_map)
+        for m in models_info:
+            self._enqueue("update", f"ai_models/{m['model_number']}", m)
         self._enqueue("set", f"vision_status/plant_{self.plant_id}/models", models_info)
 
     def push_live(self, **kwargs):
@@ -304,20 +360,23 @@ class FirebaseReporter:
         for et in list(self._active_events.keys()):
             self.update_event(et, False)
 
-        # Update live node to disconnected standby state
-        self._enqueue(
-            "update",
-            f"vision_status/plant_{self.plant_id}",
-            {
-                "monitor_connected": False,
-                "camera_connected": False,
-                "alarm_active": False,
-                "fps": 0.0,
-                "detection_count": 0,
-                "last_updated": _utc_iso(),
-            },
-        )
+        standby_payload = {
+            "monitor_connected": False,
+            "camera_connected": False,
+            "alarm_active": False,
+            "fps": 0.0,
+            "detection_count": 0,
+            "last_updated": _utc_iso(),
+        }
+        self._enqueue("update", f"vision_status/plant_{self.plant_id}", standby_payload)
 
         self._running.clear()
         if self._thread and self._thread.is_alive():
-            self._thread.join(timeout=3)
+            self._thread.join(timeout=5)
+
+        # Guarantee final standby state reaches RTDB if queue didn't flush in time
+        if self._root_ref is not None and not self._queue.empty():
+            try:
+                self._root_ref.child(f"vision_status/plant_{self.plant_id}").update(standby_payload)
+            except Exception:
+                pass

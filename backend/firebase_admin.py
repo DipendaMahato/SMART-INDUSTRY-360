@@ -9,6 +9,7 @@ Automatically loads `.env` (if present) and locates the Firebase service account
 """
 
 import os
+import time
 import datetime
 import logging
 from pathlib import Path
@@ -67,6 +68,10 @@ _firebase_db = None
 _firebase_project_id: str | None = None
 _firebase_database_url = os.getenv("FIREBASE_DATABASE_URL", DEFAULT_DATABASE_URL)
 _firebase_error: str | None = None
+_last_handshake_ok: bool | None = None
+_last_handshake_at: str | None = None
+_last_handshake_latency_ms: float | None = None
+_last_handshake_error: str | None = None
 
 service_account_path = _resolve_service_account_path()
 
@@ -142,75 +147,132 @@ def get_firebase_status() -> dict:
         "database_url": _firebase_database_url,
         "credentials_configured": bool(service_account_path),
         "error": _firebase_error,
+        "roundtrip_ok": _last_handshake_ok,
+        "last_handshake_at": _last_handshake_at,
+        "latency_ms": _last_handshake_latency_ms,
+        "handshake_error": _last_handshake_error,
     }
+
+
+def perform_firebase_handshake(retries: int = 2, retry_delay: float = 1.0) -> dict:
+    """Perform an active write/read/delete roundtrip handshake against Firebase RTDB."""
+    global _last_handshake_ok, _last_handshake_at, _last_handshake_latency_ms, _last_handshake_error
+
+    if not is_firebase_enabled() or _firebase_db is None:
+        _last_handshake_ok = False
+        _last_handshake_at = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        _last_handshake_error = _firebase_error or "Firebase Admin SDK is not enabled"
+        return get_firebase_status()
+
+    last_exc: Exception | None = None
+    for attempt in range(retries + 1):
+        started = time.perf_counter()
+        try:
+            checked_at = datetime.datetime.now(datetime.timezone.utc).isoformat()
+            probe_ref = _firebase_db.child("_health_probe")
+            probe_ref.set({
+                "status": "OK",
+                "project_id": _firebase_project_id,
+                "checked_at": checked_at,
+            })
+            read_back = probe_ref.get()
+            probe_ref.delete()
+
+            latency_ms = round((time.perf_counter() - started) * 1000, 1)
+            ok = isinstance(read_back, dict) and read_back.get("status") == "OK"
+            _last_handshake_ok = ok
+            _last_handshake_at = checked_at
+            _last_handshake_latency_ms = latency_ms
+            _last_handshake_error = None if ok else "Roundtrip read-back mismatch"
+            if ok:
+                logger.info(f"Firebase RTDB handshake verified ({latency_ms} ms).")
+                return get_firebase_status()
+        except Exception as exc:
+            last_exc = exc
+            if attempt < retries:
+                time.sleep(retry_delay * (attempt + 1))
+
+    _last_handshake_ok = False
+    _last_handshake_at = datetime.datetime.now(datetime.timezone.utc).isoformat()
+    _last_handshake_latency_ms = None
+    _last_handshake_error = str(last_exc) if last_exc else "Handshake failed"
+    logger.warning(f"Firebase RTDB handshake failed: {_last_handshake_error}")
+    return get_firebase_status()
+
+
+def _with_retry(fn, op_name: str, default=False):
+    if not _firebase_enabled or _firebase_db is None:
+        return default
+    for attempt in range(2):
+        try:
+            return fn()
+        except Exception as exc:
+            if attempt == 0:
+                time.sleep(0.25)
+                continue
+            logger.error(f"Firebase {op_name} failed: {exc}")
+            return default
 
 
 # ─── Public Realtime Database CRUD Helpers ───────────────────────────────────
 
 def writeData(path: str, value: Any) -> bool:
     """Write (set/overwrite) any JSON-serializable value to the given Realtime DB path."""
-    if not _firebase_enabled or _firebase_db is None:
-        return False
-    try:
-        clean_path = path.strip("/")
+    clean_path = path.strip("/")
+    payload = _safe_serialize(value)
+
+    def _op():
         target = _firebase_db if not clean_path else _firebase_db.child(clean_path)
-        target.set(_safe_serialize(value))
+        target.set(payload)
         return True
-    except Exception as exc:
-        logger.error(f"Firebase writeData({path}) failed: {exc}")
-        return False
+
+    return bool(_with_retry(_op, f"writeData({path})", default=False))
 
 
 def updateData(path: str, value: dict) -> bool:
     """Update specific child fields at the given Realtime DB path without overwriting siblings."""
-    if not _firebase_enabled or _firebase_db is None:
-        return False
-    try:
-        clean_path = path.strip("/")
+    clean_path = path.strip("/")
+    payload = _safe_serialize(value)
+
+    def _op():
         target = _firebase_db if not clean_path else _firebase_db.child(clean_path)
-        target.update(_safe_serialize(value))
+        target.update(payload)
         return True
-    except Exception as exc:
-        logger.error(f"Firebase updateData({path}) failed: {exc}")
-        return False
+
+    return bool(_with_retry(_op, f"updateData({path})", default=False))
 
 
 def pushData(path: str, value: Any) -> str | None:
     """Push a new child under a list path; returns the generated key."""
-    if not _firebase_enabled or _firebase_db is None:
-        return None
-    try:
-        clean_path = path.strip("/")
-        new_ref = _firebase_db.child(clean_path).push(_safe_serialize(value))
+    clean_path = path.strip("/")
+    payload = _safe_serialize(value)
+
+    def _op():
+        new_ref = _firebase_db.child(clean_path).push(payload)
         return new_ref.key
-    except Exception as exc:
-        logger.error(f"Firebase pushData({path}) failed: {exc}")
-        return None
+
+    return _with_retry(_op, f"pushData({path})", default=None)
 
 
 def readData(path: str = "/") -> Any:
     """Read data from the given Realtime DB path."""
-    if not _firebase_enabled or _firebase_db is None:
-        return None
-    try:
-        clean_path = path.strip("/")
+    clean_path = path.strip("/")
+
+    def _op():
         target = _firebase_db if not clean_path else _firebase_db.child(clean_path)
         return target.get()
-    except Exception as exc:
-        logger.error(f"Firebase readData({path}) failed: {exc}")
-        return None
+
+    return _with_retry(_op, f"readData({path})", default=None)
 
 
 def deleteData(path: str) -> bool:
     """Delete the node at the given path."""
-    if not _firebase_enabled or _firebase_db is None:
+    clean_path = path.strip("/")
+    if not clean_path:
         return False
-    try:
-        clean_path = path.strip("/")
-        if not clean_path:
-            return False
+
+    def _op():
         _firebase_db.child(clean_path).delete()
         return True
-    except Exception as exc:
-        logger.error(f"Firebase deleteData({path}) failed: {exc}")
-        return False
+
+    return bool(_with_retry(_op, f"deleteData({path})", default=False))

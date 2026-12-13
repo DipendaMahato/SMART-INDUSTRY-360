@@ -30,25 +30,47 @@ from backend.routers.settings_routes import router as settings_router
 from backend.routers.simulator_routes import router as simulator_router
 from backend.routers.vision_routes import router as vision_router
 from backend.routers.firebase_routes import router as firebase_router
-from backend.firebase_admin import is_firebase_enabled
+from backend.firebase_admin import is_firebase_enabled, perform_firebase_handshake
 from backend.firebase_sync import sync_database_to_firebase
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
 logger = logging.getLogger("smart_industry.app")
 
 simulation_task = None
+firebase_retry_task = None
+
+
+async def _delayed_firebase_handshake_and_sync():
+    """Retry Firebase handshake & initial sync in background if startup network was unavailable."""
+    for delay_sec in (5, 15, 30):
+        await asyncio.sleep(delay_sec)
+        handshake = await asyncio.to_thread(perform_firebase_handshake, 1, 0.5)
+        if handshake.get("roundtrip_ok"):
+            db = SessionLocal()
+            try:
+                sync_database_to_firebase(db, plant_id=1)
+                return
+            finally:
+                db.close()
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     logger.info("Initializing Smart Industry 360 database tables...")
     Base.metadata.create_all(bind=engine)
     
-    # Run seed data
+    # Run seed data & perform Firebase RTDB handshake
+    global firebase_retry_task
     db = SessionLocal()
     try:
         seed_database(db)
         if is_firebase_enabled():
-            sync_database_to_firebase(db, plant_id=1)
+            handshake = perform_firebase_handshake(retries=1, retry_delay=1.0)
+            if handshake.get("roundtrip_ok"):
+                sync_database_to_firebase(db, plant_id=1)
+            else:
+                logger.warning("Startup Firebase handshake did not complete; scheduling background retry.")
+                firebase_retry_task = asyncio.create_task(_delayed_firebase_handshake_and_sync())
     finally:
         db.close()
 
@@ -61,6 +83,8 @@ async def lifespan(app: FastAPI):
     yield
 
     # Teardown
+    if firebase_retry_task and not firebase_retry_task.done():
+        firebase_retry_task.cancel()
     if simulation_task:
         simulator.is_running = False
         simulation_task.cancel()

@@ -28,10 +28,26 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
   const navigate = useNavigate();
   const [showUserMenu, setShowUserMenu] = useState(false);
   const [firebaseConnected, setFirebaseConnected] = useState(false);
-  const [backendFirebaseEnabled, setBackendFirebaseEnabled] = useState(false);
+  const [backendHandshakeOk, setBackendHandshakeOk] = useState(false);
+  const [handshakeLatency, setHandshakeLatency] = useState<number | null>(null);
+  const [checkingHandshake, setCheckingHandshake] = useState(false);
   const [plants, setPlants] = useState<{ id: number; name: string }[]>([
     { id: 1, name: 'Plant 1' },
   ]);
+
+  const checkBackendHandshake = () => {
+    setCheckingHandshake(true);
+    api.getFirebaseStatus(true)
+      .then((res) => {
+        setBackendHandshakeOk(Boolean(res?.enabled && res?.roundtrip_ok));
+        setHandshakeLatency(typeof res?.latency_ms === 'number' ? res.latency_ms : null);
+      })
+      .catch(() => {
+        setBackendHandshakeOk(false);
+        setHandshakeLatency(null);
+      })
+      .finally(() => setCheckingHandshake(false));
+  };
 
   useEffect(() => {
     const unsubFb = subscribeFirebaseConnection((connected) => {
@@ -50,12 +66,12 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
         setPlants(parsed);
       }
     });
-    api.getFirebaseStatus(false)
-      .then((res) => setBackendFirebaseEnabled(Boolean(res?.enabled)))
-      .catch(() => {});
+    checkBackendHandshake();
+    const timer = setInterval(checkBackendHandshake, 30000);
     return () => {
       unsubFb();
       unsubPlants();
+      clearInterval(timer);
     };
   }, []);
 
@@ -92,23 +108,26 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
       {/* Right: Firebase Status, WS Status, User */}
       <div className="flex items-center gap-3">
         {/* Live Firebase RTDB Status indicator */}
-        <div
-          className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-mono border ${
-            firebaseConnected && backendFirebaseEnabled
-              ? 'bg-amber-950/60 text-amber-300 border-amber-700/60'
-              : 'bg-slate-800/80 text-slate-400 border-slate-700'
+        <button
+          type="button"
+          onClick={checkBackendHandshake}
+          disabled={checkingHandshake}
+          className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-mono border transition-colors ${
+            firebaseConnected && backendHandshakeOk
+              ? 'bg-amber-950/60 text-amber-300 border-amber-700/60 hover:border-amber-500/80'
+              : 'bg-slate-800/80 text-slate-400 border-slate-700 hover:border-slate-500'
           }`}
           title={
-            firebaseConnected && backendFirebaseEnabled
-              ? 'Connected to Firebase Realtime Database (smart-industry-90b78)'
-              : 'Checking Firebase Realtime Database connection...'
+            firebaseConnected && backendHandshakeOk
+              ? `Firebase RTDB handshake verified (${handshakeLatency ?? '—'} ms) · Click to re-verify`
+              : 'Click to verify backend <-> Firebase RTDB handshake'
           }
         >
-          <Database className={`w-3 h-3 ${firebaseConnected && backendFirebaseEnabled ? 'text-amber-400' : 'text-slate-500'}`} />
+          <Database className={`w-3 h-3 ${checkingHandshake ? 'animate-spin text-amber-400' : firebaseConnected && backendHandshakeOk ? 'text-amber-400' : 'text-slate-500'}`} />
           <span className="hidden lg:inline font-semibold">
-            {firebaseConnected && backendFirebaseEnabled ? 'FIREBASE RTDB' : 'FIREBASE'}
+            {firebaseConnected && backendHandshakeOk ? 'FIREBASE RTDB' : 'RTDB CHECK'}
           </span>
-        </div>
+        </button>
 
         {/* Live WebSocket Status indicator */}
         <div
