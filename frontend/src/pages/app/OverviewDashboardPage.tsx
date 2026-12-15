@@ -18,13 +18,22 @@ import {
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { api } from '../../services/api';
-import { subscribe as subscribeFirebase, subscribeRecentEvents } from '../../services/firebase';
+import { subscribe as subscribeFirebase, subscribeRecentEvents, subscribeFirebaseConnection } from '../../services/firebase';
 import { useWebSocket } from '../../context/WebSocketContext';
+
+const pickFresherVision = (prev: any, next: any) => {
+  if (!next) return prev;
+  if (!prev) return next;
+  const prevTs = Date.parse(prev.last_updated || prev.last_update || '') || 0;
+  const nextTs = Date.parse(next.last_updated || next.last_update || '') || 0;
+  return nextTs >= prevTs ? next : prev;
+};
 
 export const OverviewDashboardPage: React.FC<{ plantId: number }> = ({ plantId }) => {
   const { subscribe } = useWebSocket();
   const [visionStatus, setVisionStatus] = useState<any>(null);
   const [rtdbEvents, setRtdbEvents] = useState<any[]>([]);
+  const [rtdbOnline, setRtdbOnline] = useState(false);
   const [lastRefreshed, setLastRefreshed] = useState<Date>(new Date());
   const [refreshing, setRefreshing] = useState(false);
 
@@ -33,7 +42,7 @@ export const OverviewDashboardPage: React.FC<{ plantId: number }> = ({ plantId }
       setRefreshing(true);
       const vis = await api.getVisionStatus(plantId);
       if (vis) {
-        setVisionStatus((prev: any) => prev || vis);
+        setVisionStatus((prev: any) => pickFresherVision(prev, vis));
       }
       setLastRefreshed(new Date());
     } catch (err) {
@@ -46,6 +55,8 @@ export const OverviewDashboardPage: React.FC<{ plantId: number }> = ({ plantId }
   useEffect(() => {
     setVisionStatus(null);
     fetchDashboardData();
+
+    const unsubConn = subscribeFirebaseConnection((connected) => setRtdbOnline(connected));
 
     const unsubVisWs = subscribe('VISION_STATUS_UPDATED', (payload: any) => {
       if (!payload?.plant_id || Number(payload.plant_id) === Number(plantId)) {
@@ -67,6 +78,7 @@ export const OverviewDashboardPage: React.FC<{ plantId: number }> = ({ plantId }
 
     const interval = setInterval(fetchDashboardData, 15000);
     return () => {
+      unsubConn();
       unsubVisWs();
       unsubFbVis();
       unsubFbEvents();
@@ -86,9 +98,11 @@ export const OverviewDashboardPage: React.FC<{ plantId: number }> = ({ plantId }
 
   const firePct = Math.min(Math.round((visionStatus?.fire?.confidence ?? 0) * 100), 100);
   const fallPct = Math.min(Math.round((visionStatus?.fall?.confidence ?? 0) * 100), 100);
+  const ppeViolationActive = Boolean(visionStatus?.ppe?.violation_active ?? visionStatus?.ppe?.active);
   const ppeViolations: string[] = visionStatus?.ppe?.violations || [];
-  const gapRatio = visionStatus?.proximity?.closest_gap_ratio;
+  const gapRatio = visionStatus?.proximity?.closest_gap_ratio ?? visionStatus?.proximity?.gap_ratio;
   const gapThreshold = visionStatus?.proximity?.gap_threshold ?? 0.08;
+  const detectionCount = visionStatus?.detection_count ?? visionStatus?.objects_detected ?? 0;
 
   return (
     <div className="p-6 lg:p-8 space-y-6 max-w-7xl mx-auto">
@@ -105,12 +119,16 @@ export const OverviewDashboardPage: React.FC<{ plantId: number }> = ({ plantId }
                 <h1 className="text-xl sm:text-2xl font-black tracking-tight text-white">
                   Command Dashboard
                 </h1>
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/25">
+                <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold border ${
+                  rtdbOnline
+                    ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/25'
+                    : 'bg-amber-500/10 text-amber-300 border-amber-500/25'
+                }`}>
                   <span className="relative flex h-2 w-2">
-                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-                    <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-400" />
+                    <span className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${rtdbOnline ? 'bg-emerald-400' : 'bg-amber-400'}`} />
+                    <span className={`relative inline-flex rounded-full h-2 w-2 ${rtdbOnline ? 'bg-emerald-400' : 'bg-amber-400'}`} />
                   </span>
-                  RTDB SYNC
+                  {rtdbOnline ? 'RTDB LIVE' : 'RTDB SYNCING'}
                 </span>
               </div>
               <p className="text-xs text-slate-400 mt-0.5">
@@ -226,8 +244,8 @@ export const OverviewDashboardPage: React.FC<{ plantId: number }> = ({ plantId }
               <span className="text-xs font-mono font-bold text-cyan-400">FPS</span>
             </div>
             <div className="flex items-center justify-between text-[11px] font-mono text-slate-400 pt-1 border-t border-slate-800/70">
-              <span>Objects Detected</span>
-              <span className="text-white font-bold">{visionStatus?.detection_count ?? 0}</span>
+              <span>Objects in Frame</span>
+              <span className="text-white font-bold">{detectionCount}</span>
             </div>
           </div>
         </div>
@@ -298,7 +316,7 @@ export const OverviewDashboardPage: React.FC<{ plantId: number }> = ({ plantId }
               ALARM: {visionStatus?.alarm_active ? 'ON' : 'OFF'}
             </span>
             <span className="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 text-slate-300">
-              FPS: {(visionStatus?.fps ?? 0).toFixed(1)} · OBJ: {visionStatus?.detection_count ?? 0}
+              FPS: {(visionStatus?.fps ?? 0).toFixed(1)} · OBJ: {detectionCount}
             </span>
           </div>
         </div>
@@ -338,7 +356,7 @@ export const OverviewDashboardPage: React.FC<{ plantId: number }> = ({ plantId }
           {/* Model 2: PPE */}
           <div
             className={`dashboard-card p-4 rounded-xl border space-y-3 ${
-              visionStatus?.ppe?.violation_active
+              ppeViolationActive
                 ? 'bg-rose-950/45 border-rose-500/80 hazard-glow-red'
                 : 'bg-slate-950/85 border-slate-800/90'
             }`}
@@ -347,9 +365,9 @@ export const OverviewDashboardPage: React.FC<{ plantId: number }> = ({ plantId }
               <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded bg-amber-500/10 text-amber-400 border border-amber-500/20">
                 MODEL 2 · PPE
               </span>
-              <HardHat className={`w-4 h-4 ${visionStatus?.ppe?.violation_active ? 'text-rose-400 animate-pulse' : 'text-amber-400'}`} />
+              <HardHat className={`w-4 h-4 ${ppeViolationActive ? 'text-rose-400 animate-pulse' : 'text-amber-400'}`} />
             </div>
-            <div className={`text-sm font-black font-mono ${visionStatus?.ppe?.violation_active ? 'text-rose-400' : 'text-emerald-400'}`}>
+            <div className={`text-sm font-black font-mono ${ppeViolationActive ? 'text-rose-400' : 'text-emerald-400'}`}>
               {visionStatus?.ppe?.status_text || 'PPE: NO VIOLATION CLASS DETECTED'}
             </div>
             <div className="space-y-1.5">

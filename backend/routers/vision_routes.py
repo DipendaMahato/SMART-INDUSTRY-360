@@ -158,7 +158,7 @@ def build_vision_status_payload(db: Session, plant_id: int = 1) -> dict:
 
     if use_rtdb:
         age_sec = (utcnow() - rtdb_dt).total_seconds()
-        monitor_connected = bool(rtdb_live.get("monitor_connected", False)) and age_sec <= 12.0
+        monitor_connected = bool(rtdb_live.get("monitor_connected", False)) and age_sec <= 35.0
         camera_connected = bool(rtdb_live.get("camera_connected", False)) if monitor_connected else False
         alarm_active = bool(rtdb_live.get("alarm_active", False)) if monitor_connected else False
         fps = float(rtdb_live.get("fps", 0.0)) if monitor_connected else 0.0

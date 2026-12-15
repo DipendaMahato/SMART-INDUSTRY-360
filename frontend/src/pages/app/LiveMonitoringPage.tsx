@@ -14,19 +14,27 @@ import {
 import { api } from '../../services/api';
 import { VisionStatus, RTDBEvent } from '../../types';
 import { useWebSocket } from '../../context/WebSocketContext';
-import { subscribe as subscribeFirebase, subscribeRecentEvents } from '../../services/firebase';
+import { subscribe as subscribeFirebase, subscribeRecentEvents, subscribeFirebaseConnection } from '../../services/firebase';
+
+const pickFresherVision = (prev: VisionStatus | null, next: VisionStatus): VisionStatus => {
+  if (!prev) return next;
+  const prevTs = Date.parse(prev.last_updated || (prev as any).last_update || '') || 0;
+  const nextTs = Date.parse(next.last_updated || (next as any).last_update || '') || 0;
+  return nextTs >= prevTs ? next : prev;
+};
 
 export const LiveMonitoringPage: React.FC<{ plantId: number }> = ({ plantId }) => {
   const { subscribe } = useWebSocket();
   const [visionStatus, setVisionStatus] = useState<VisionStatus | null>(null);
   const [rtdbEvents, setRtdbEvents] = useState<RTDBEvent[]>([]);
+  const [rtdbOnline, setRtdbOnline] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
   const fetchMonitoringData = async (isManual = false) => {
     if (isManual) setRefreshing(true);
     try {
       const vis = await api.getVisionStatus(plantId).catch(() => null);
-      if (vis) setVisionStatus((prev) => prev || vis);
+      if (vis) setVisionStatus((prev) => pickFresherVision(prev, vis));
     } catch (err) {
       console.error('Failed to load telemetry data:', err);
     } finally {
@@ -37,6 +45,8 @@ export const LiveMonitoringPage: React.FC<{ plantId: number }> = ({ plantId }) =
   useEffect(() => {
     setVisionStatus(null);
     fetchMonitoringData();
+
+    const unsubConn = subscribeFirebaseConnection((connected) => setRtdbOnline(connected));
 
     const unsubVisWs = subscribe('VISION_STATUS_UPDATED', (payload: VisionStatus) => {
       if (!payload?.plant_id || Number(payload.plant_id) === Number(plantId)) {
@@ -54,6 +64,7 @@ export const LiveMonitoringPage: React.FC<{ plantId: number }> = ({ plantId }) =
 
     const interval = setInterval(() => fetchMonitoringData(false), 10000);
     return () => {
+      unsubConn();
       unsubVisWs();
       unsubVisFb();
       unsubEventsFb();
@@ -76,12 +87,16 @@ export const LiveMonitoringPage: React.FC<{ plantId: number }> = ({ plantId }) =
             <div>
               <h1 className="text-xl sm:text-2xl font-black tracking-tight text-white flex flex-wrap items-center gap-2.5">
                 Live Safety Monitoring
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/25">
+                <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold border ${
+                  rtdbOnline
+                    ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/25'
+                    : 'bg-amber-500/10 text-amber-300 border-amber-500/25'
+                }`}>
                   <span className="relative flex h-2 w-2">
-                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-                    <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-400" />
+                    <span className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${rtdbOnline ? 'bg-emerald-400' : 'bg-amber-400'}`} />
+                    <span className={`relative inline-flex rounded-full h-2 w-2 ${rtdbOnline ? 'bg-emerald-400' : 'bg-amber-400'}`} />
                   </span>
-                  LIVE RTDB
+                  {rtdbOnline ? 'LIVE RTDB' : 'CONNECTING'}
                 </span>
               </h1>
               <p className="text-xs sm:text-sm text-slate-400 mt-0.5">
@@ -204,7 +219,7 @@ export const LiveMonitoringPage: React.FC<{ plantId: number }> = ({ plantId }) =
 
           {/* Channel 2: PPE */}
           {(() => {
-            const active = visionStatus?.ppe?.violation_active ?? false;
+            const active = Boolean(visionStatus?.ppe?.violation_active ?? (visionStatus?.ppe as any)?.active);
             const violations = visionStatus?.ppe?.violations || [];
             return (
               <div className={`dashboard-card p-4 rounded-xl border space-y-3 ${active ? 'bg-rose-950/45 border-rose-500/80 hazard-glow-red' : 'bg-slate-950/85 border-slate-800/90'}`}>

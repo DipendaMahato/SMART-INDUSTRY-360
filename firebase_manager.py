@@ -366,6 +366,26 @@ class FirebaseReporter:
             "alarm_active": False,
             "fps": 0.0,
             "detection_count": 0,
+            "fire": {
+                "active": False,
+                "confidence": 0.0,
+                "status_text": "FIRE: NORMAL",
+            },
+            "ppe": {
+                "violation_active": False,
+                "violations": [],
+                "status_text": "PPE: NO VIOLATION CLASS DETECTED",
+            },
+            "fall": {
+                "active": False,
+                "confidence": 0.0,
+                "status_text": "FALL: NORMAL",
+            },
+            "proximity": {
+                "active": False,
+                "gap_threshold": 0.08,
+                "status_text": "PROXIMITY: NO VISUAL RISK",
+            },
             "last_updated": _utc_iso(),
         }
         self._enqueue("update", f"vision_status/plant_{self.plant_id}", standby_payload)
