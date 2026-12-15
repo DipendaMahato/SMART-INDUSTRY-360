@@ -1,10 +1,36 @@
+import asyncio
 import datetime
 import logging
 from sqlalchemy.orm import Session
 from backend.models import Notification, Incident, User, AuditLog, utcnow
 from backend.websocket_manager import ws_manager
+from backend.firebase_admin import is_firebase_enabled, multiUpdate
 
 logger = logging.getLogger("smart_industry.notifications")
+
+
+async def _push_to_firebase(updates: dict) -> None:
+    """Best-effort, non-blocking Firebase sync (worker thread, never raises)."""
+    if not updates or not is_firebase_enabled():
+        return
+    try:
+        await asyncio.to_thread(multiUpdate, updates)
+    except Exception as exc:
+        logger.warning(f"Firebase notification sync failed: {exc}")
+
+
+def _notification_updates(notif: Notification, audit: AuditLog = None) -> dict:
+    """Build Firebase paths on the event-loop thread (the DB session is not thread-safe)."""
+    try:
+        from backend.firebase_sync import notification_firebase_updates, audit_firebase_updates  # lazy
+        updates = notification_firebase_updates(notif)
+        if audit is not None:
+            updates.update(audit_firebase_updates(audit))
+        return updates
+    except Exception as exc:
+        logger.warning(f"Could not build Firebase notification update: {exc}")
+        return {}
+
 
 class NotificationEngine:
     async def dispatch_incident_alerts(self, db: Session, incident: Incident) -> list[Notification]:
@@ -24,7 +50,6 @@ class NotificationEngine:
             targets.append(("BROWSER", "ALL_WORKERS", "Plant-wide Evacuation & Safety Broadcast"))
 
         for channel, recipient_group, title_suffix in targets:
-            # Title: clean — no severity prefix embedded (alert_level field handles severity)
             notif = Notification(
                 incident_id=incident.id,
                 alert_level=alert_level,
@@ -42,8 +67,10 @@ class NotificationEngine:
             created_alerts.append(notif)
 
         db.commit()
+        firebase_updates = {}
         for notif in created_alerts:
             db.refresh(notif)
+            firebase_updates.update(_notification_updates(notif))
             await ws_manager.broadcast("ALERT_DISPATCHED", {
                 "id": notif.id,
                 "incident_id": notif.incident_id,
@@ -56,6 +83,8 @@ class NotificationEngine:
                 "escalation_level": notif.escalation_level,
                 "created_at": str(notif.created_at)
             })
+
+        await _push_to_firebase(firebase_updates)
 
         logger.info(f"Dispatched {len(created_alerts)} notifications for Incident #{incident.incident_number}")
         return created_alerts
@@ -80,6 +109,7 @@ class NotificationEngine:
         db.add(audit)
         db.commit()
         db.refresh(notif)
+        db.refresh(audit)
 
         await ws_manager.broadcast("ALERT_ACKNOWLEDGED", {
             "notification_id": notif.id,
@@ -88,19 +118,25 @@ class NotificationEngine:
             "acknowledged_at": str(notif.acknowledged_at),
             "status": "ACKNOWLEDGED"
         })
+
+        # the acknowledgement (and its audit entry) now also reaches the Firebase dashboard
+        await _push_to_firebase(_notification_updates(notif, audit))
         return notif
 
     async def check_and_escalate_unacknowledged(self, db: Session, timeout_seconds: int = 45):
         """
-        Escalation policy: If a CRITICAL/WARNING alert remains unacknowledged past timeout,
-        escalate from Level 1 → Level 2 → Level 3.
-        Title is rebuilt cleanly each time — no repeated prefix accumulation.
+        Escalation policy: if a CRITICAL/WARNING alert stays unacknowledged for
+        `timeout_seconds`, escalate Level 1 -> 2 -> 3, waiting a full timeout between tiers.
+        Title is rebuilt cleanly each time - no repeated prefix accumulation.
         """
         cutoff = utcnow() - datetime.timedelta(seconds=timeout_seconds)
+        # BUGFIX: compare with last_attempt_at (reset on every escalation). The old code used
+        # created_at, so after the first timeout the alert jumped L1 -> L2 -> L3 on two
+        # consecutive ticks (seconds apart) instead of one tier per timeout.
         unacked = db.query(Notification).filter(
             Notification.delivery_status.in_(["SENT", "DELIVERED"]),
             Notification.alert_level.in_(["CRITICAL", "WARNING"]),
-            Notification.created_at <= cutoff,
+            Notification.last_attempt_at <= cutoff,
             Notification.escalation_level < 3
         ).all()
 
@@ -126,6 +162,8 @@ class NotificationEngine:
             )
             db.add(audit)
             db.commit()
+            db.refresh(notif)
+            db.refresh(audit)
 
             await ws_manager.broadcast("ALERT_ESCALATED", {
                 "notification_id": notif.id,
@@ -133,6 +171,8 @@ class NotificationEngine:
                 "new_escalation_level": notif.escalation_level,
                 "title": notif.title
             })
+            await _push_to_firebase(_notification_updates(notif, audit))
             logger.warning(f"Notification #{notif.id} escalated to Level {notif.escalation_level}")
+
 
 notification_engine = NotificationEngine()

@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import logging
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
@@ -30,52 +31,85 @@ from backend.routers.settings_routes import router as settings_router
 from backend.routers.simulator_routes import router as simulator_router
 from backend.routers.vision_routes import router as vision_router
 from backend.routers.firebase_routes import router as firebase_router
-from backend.firebase_admin import is_firebase_enabled, perform_firebase_handshake
+from backend.firebase_admin import is_firebase_enabled, perform_firebase_handshake, get_firebase_status
 from backend.firebase_sync import sync_database_to_firebase
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
 logger = logging.getLogger("smart_industry.app")
 
+PLANT_ID = 1
+FIREBASE_RETRY_DELAYS = (0, 5, 15, 30, 60, 120)   # seconds before each attempt
+
 simulation_task = None
 firebase_retry_task = None
 
 
-async def _delayed_firebase_handshake_and_sync():
-    """Retry Firebase handshake & initial sync in background if startup network was unavailable."""
-    for delay_sec in (5, 15, 30):
-        await asyncio.sleep(delay_sec)
+def _sync_firebase_now(plant_id: int = PLANT_ID) -> dict:
+    """Blocking: runs in a worker thread with its OWN database session."""
+    db = SessionLocal()
+    try:
+        return sync_database_to_firebase(db, plant_id=plant_id)
+    finally:
+        db.close()
+
+
+async def _firebase_bootstrap_and_sync():
+    """Handshake + initial sync in the background, so a slow or offline network can
+    never delay or block API startup. Retries with growing delays, then optionally
+    re-syncs periodically (FIREBASE_RESYNC_INTERVAL_SECONDS in .env)."""
+    synced = False
+    for attempt, delay in enumerate(FIREBASE_RETRY_DELAYS, start=1):
+        if delay:
+            await asyncio.sleep(delay)
         handshake = await asyncio.to_thread(perform_firebase_handshake, 1, 0.5)
-        if handshake.get("roundtrip_ok"):
-            db = SessionLocal()
-            try:
-                sync_database_to_firebase(db, plant_id=1)
-                return
-            finally:
-                db.close()
+        if not handshake.get("roundtrip_ok"):
+            logger.warning(
+                f"Firebase handshake failed (attempt {attempt}/{len(FIREBASE_RETRY_DELAYS)}): "
+                f"{handshake.get('handshake_error')}"
+            )
+            continue
+
+        result = await asyncio.to_thread(_sync_firebase_now, PLANT_ID)
+        if result.get("synced"):
+            logger.info("Initial Firebase sync completed.")
+            synced = True
+            break
+        logger.warning(f"Firebase sync incomplete (attempt {attempt}): {result}")
+
+    if not synced:
+        logger.error(
+            "Firebase initial sync did not complete. Check FIREBASE_DATABASE_URL (region!), the "
+            "service-account key and the internet connection. Use /api/health to see the status."
+        )
+
+    interval = settings.FIREBASE_RESYNC_INTERVAL_SECONDS
+    while interval > 0:
+        await asyncio.sleep(interval)
+        try:
+            await asyncio.to_thread(_sync_firebase_now, PLANT_ID)
+        except Exception:
+            logger.exception("Periodic Firebase re-sync failed")
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     logger.info("Initializing Smart Industry 360 database tables...")
     Base.metadata.create_all(bind=engine)
-    
-    # Run seed data & perform Firebase RTDB handshake
-    global firebase_retry_task
+
+    global firebase_retry_task, simulation_task
+
     db = SessionLocal()
     try:
         seed_database(db)
-        if is_firebase_enabled():
-            handshake = perform_firebase_handshake(retries=1, retry_delay=1.0)
-            if handshake.get("roundtrip_ok"):
-                sync_database_to_firebase(db, plant_id=1)
-            else:
-                logger.warning("Startup Firebase handshake did not complete; scheduling background retry.")
-                firebase_retry_task = asyncio.create_task(_delayed_firebase_handshake_and_sync())
     finally:
         db.close()
 
+    if is_firebase_enabled():
+        firebase_retry_task = asyncio.create_task(_firebase_bootstrap_and_sync())
+    else:
+        logger.warning(f"Firebase sync disabled: {get_firebase_status().get('error')}")
+
     # Start background industrial simulator if enabled
-    global simulation_task
     if settings.SIMULATION_ENABLED:
         logger.info("Launching background industrial telemetry simulator loop...")
         simulation_task = asyncio.create_task(simulator.run_simulation_loop())
@@ -83,12 +117,14 @@ async def lifespan(app: FastAPI):
     yield
 
     # Teardown
-    if firebase_retry_task and not firebase_retry_task.done():
-        firebase_retry_task.cancel()
-    if simulation_task:
-        simulator.is_running = False
-        simulation_task.cancel()
-        logger.info("Background industrial telemetry simulator stopped.")
+    simulator.is_running = False
+    for task in (firebase_retry_task, simulation_task):
+        if task and not task.done():
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await task
+    logger.info("Background tasks stopped.")
+
 
 app = FastAPI(
     title="Smart Industry 360 API",
@@ -125,6 +161,7 @@ async def websocket_endpoint(websocket: WebSocket):
 # Health Check
 @app.get("/api/health", tags=["Health"])
 def health_check():
+    firebase = get_firebase_status()
     return {
         "status": "HEALTHY",
         "service": "Smart Industry 360 Enterprise API Gateway",
@@ -132,6 +169,13 @@ def health_check():
         "timestamp": str(utcnow()),
         "simulation_enabled": settings.SIMULATION_ENABLED,
         "firebase_enabled": is_firebase_enabled(),
+        "firebase": {
+            "roundtrip_ok": firebase.get("roundtrip_ok"),
+            "database_url": firebase.get("database_url"),
+            "latency_ms": firebase.get("latency_ms"),
+            "last_handshake_at": firebase.get("last_handshake_at"),
+            "error": firebase.get("handshake_error") or firebase.get("error"),
+        },
     }
 
 # Register Routers

@@ -1,9 +1,15 @@
 import json
 import logging
+import datetime
 from typing import List
 from fastapi import WebSocket
 
 logger = logging.getLogger("smart_industry.ws")
+
+
+def _now_iso() -> str:
+    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
 
 class WebSocketManager:
     def __init__(self):
@@ -24,19 +30,22 @@ class WebSocketManager:
             return
         payload = {
             "event_type": event_type,
-            "timestamp": data.get("timestamp") or str(json.dumps({})),
-            "payload": data
+            # BUGFIX: this used to be the string "{}" when the payload had no timestamp
+            "timestamp": data.get("timestamp") or _now_iso(),
+            "payload": data,
         }
         message = json.dumps(payload, default=str)
         dead_connections = []
-        for connection in self.active_connections:
+        # iterate over a copy: clients may disconnect while we await
+        for connection in list(self.active_connections):
             try:
                 await connection.send_text(message)
             except Exception as e:
                 logger.warning(f"Error sending message to websocket: {e}")
                 dead_connections.append(connection)
-        
+
         for dead in dead_connections:
             self.disconnect(dead)
+
 
 ws_manager = WebSocketManager()
