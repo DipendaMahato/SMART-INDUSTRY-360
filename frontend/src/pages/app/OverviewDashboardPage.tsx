@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Activity,
   Flame,
@@ -21,14 +21,6 @@ import { api } from '../../services/api';
 import { subscribe as subscribeFirebase, subscribeRecentEvents, subscribeFirebaseConnection } from '../../services/firebase';
 import { useWebSocket } from '../../context/WebSocketContext';
 
-const pickFresherVision = (prev: any, next: any) => {
-  if (!next) return prev;
-  if (!prev) return next;
-  const prevTs = Date.parse(prev.last_updated || prev.last_update || '') || 0;
-  const nextTs = Date.parse(next.last_updated || next.last_update || '') || 0;
-  return nextTs >= prevTs ? next : prev;
-};
-
 export const OverviewDashboardPage: React.FC<{ plantId: number }> = ({ plantId }) => {
   const { subscribe } = useWebSocket();
   const [visionStatus, setVisionStatus] = useState<any>(null);
@@ -36,13 +28,17 @@ export const OverviewDashboardPage: React.FC<{ plantId: number }> = ({ plantId }
   const [rtdbOnline, setRtdbOnline] = useState(false);
   const [lastRefreshed, setLastRefreshed] = useState<Date>(new Date());
   const [refreshing, setRefreshing] = useState(false);
+  const hasRtdbSnapshotRef = useRef(false);
 
-  const fetchDashboardData = async () => {
+  const fetchDashboardData = async (force = false) => {
     try {
       setRefreshing(true);
-      const vis = await api.getVisionStatus(plantId);
-      if (vis) {
-        setVisionStatus((prev: any) => pickFresherVision(prev, vis));
+      // Only use backend REST as initial fallback before Firebase RTDB stream delivers live state
+      if (force || !hasRtdbSnapshotRef.current) {
+        const vis = await api.getVisionStatus(plantId);
+        if (vis && (!hasRtdbSnapshotRef.current || force)) {
+          setVisionStatus(vis);
+        }
       }
       setLastRefreshed(new Date());
     } catch (err) {
@@ -53,6 +49,7 @@ export const OverviewDashboardPage: React.FC<{ plantId: number }> = ({ plantId }
   };
 
   useEffect(() => {
+    hasRtdbSnapshotRef.current = false;
     setVisionStatus(null);
     fetchDashboardData();
 
@@ -66,7 +63,12 @@ export const OverviewDashboardPage: React.FC<{ plantId: number }> = ({ plantId }
     });
 
     const unsubFbVis = subscribeFirebase(`vision_status/plant_${plantId}`, (payload: any) => {
-      setVisionStatus(payload && typeof payload === 'object' ? payload : null);
+      if (payload && typeof payload === 'object') {
+        hasRtdbSnapshotRef.current = true;
+        setVisionStatus(payload);
+      } else {
+        setVisionStatus(null);
+      }
       setLastRefreshed(new Date());
     });
 
@@ -76,13 +78,11 @@ export const OverviewDashboardPage: React.FC<{ plantId: number }> = ({ plantId }
       20
     );
 
-    const interval = setInterval(fetchDashboardData, 15000);
     return () => {
       unsubConn();
       unsubVisWs();
       unsubFbVis();
       unsubFbEvents();
-      clearInterval(interval);
     };
   }, [plantId, subscribe]);
 
@@ -143,7 +143,7 @@ export const OverviewDashboardPage: React.FC<{ plantId: number }> = ({ plantId }
               {lastRefreshed.toLocaleTimeString()}
             </div>
             <button
-              onClick={fetchDashboardData}
+              onClick={() => fetchDashboardData(true)}
               disabled={refreshing}
               className="p-2 rounded-xl bg-slate-800/90 hover:bg-blue-600/20 text-slate-300 hover:text-blue-300 border border-slate-700 hover:border-blue-500/40 transition-all disabled:opacity-50"
               title="Refresh Dashboard"

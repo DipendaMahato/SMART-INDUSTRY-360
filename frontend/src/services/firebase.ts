@@ -120,8 +120,10 @@ export const subscribeRecentEvents = (
       const list = Object.values(val as Record<string, any>)
         .filter((ev) => !ev?.plant_id || Number(ev.plant_id) === Number(plantId))
         .sort((a, b) => {
-          const aTs = a?.started_at_ms ?? (a?.started_at ? Date.parse(a.started_at) || 0 : 0);
-          const bTs = b?.started_at_ms ?? (b?.started_at ? Date.parse(b.started_at) || 0 : 0);
+          const aRaw = a?.started_at || a?.created_at || a?.timestamp;
+          const bRaw = b?.started_at || b?.created_at || b?.timestamp;
+          const aTs = a?.started_at_ms ?? (aRaw ? Date.parse(aRaw) || 0 : 0);
+          const bTs = b?.started_at_ms ?? (bRaw ? Date.parse(bRaw) || 0 : 0);
           return bTs - aTs;
         });
       callback(list);

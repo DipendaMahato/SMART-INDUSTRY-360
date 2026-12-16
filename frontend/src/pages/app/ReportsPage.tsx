@@ -87,15 +87,18 @@ export const ReportsPage: React.FC<{ plantId: number }> = ({ plantId }) => {
     const types = ['FIRE', 'PPE', 'FALL', 'PROXIMITY', 'MANUAL'];
     const out: Record<string, number> = {};
     let total = 0;
+    const hasRtdbCounts = Boolean(visionStatus?.evidence_counts);
     types.forEach((t) => {
-      const cnt = Math.max(
-        metrics?.vision_metrics?.by_event_type?.[t] ?? 0,
-        visionStatus?.evidence_counts?.[t] ?? 0
-      );
+      const cnt = hasRtdbCounts
+        ? Number(visionStatus.evidence_counts[t] ?? 0)
+        : Number(metrics?.vision_metrics?.by_event_type?.[t] ?? 0);
       out[t] = cnt;
       total += cnt;
     });
-    return { byType: out, total: Math.max(total, visionStatus?.total_evidence_images ?? 0) };
+    return {
+      byType: out,
+      total: hasRtdbCounts ? Math.max(total, Number(visionStatus?.total_evidence_images ?? 0)) : total,
+    };
   }, [metrics, visionStatus]);
 
   const activeEventsCount = rtdbEvents.filter((ev) => ev.status === 'ACTIVE').length;

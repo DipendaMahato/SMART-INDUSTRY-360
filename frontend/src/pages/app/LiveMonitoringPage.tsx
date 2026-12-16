@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Activity,
   Clock,
@@ -16,25 +16,23 @@ import { VisionStatus, RTDBEvent } from '../../types';
 import { useWebSocket } from '../../context/WebSocketContext';
 import { subscribe as subscribeFirebase, subscribeRecentEvents, subscribeFirebaseConnection } from '../../services/firebase';
 
-const pickFresherVision = (prev: VisionStatus | null, next: VisionStatus): VisionStatus => {
-  if (!prev) return next;
-  const prevTs = Date.parse(prev.last_updated || (prev as any).last_update || '') || 0;
-  const nextTs = Date.parse(next.last_updated || (next as any).last_update || '') || 0;
-  return nextTs >= prevTs ? next : prev;
-};
-
 export const LiveMonitoringPage: React.FC<{ plantId: number }> = ({ plantId }) => {
   const { subscribe } = useWebSocket();
   const [visionStatus, setVisionStatus] = useState<VisionStatus | null>(null);
   const [rtdbEvents, setRtdbEvents] = useState<RTDBEvent[]>([]);
   const [rtdbOnline, setRtdbOnline] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const hasRtdbSnapshotRef = useRef(false);
 
   const fetchMonitoringData = async (isManual = false) => {
     if (isManual) setRefreshing(true);
     try {
-      const vis = await api.getVisionStatus(plantId).catch(() => null);
-      if (vis) setVisionStatus((prev) => pickFresherVision(prev, vis));
+      if (isManual || !hasRtdbSnapshotRef.current) {
+        const vis = await api.getVisionStatus(plantId).catch(() => null);
+        if (vis && (!hasRtdbSnapshotRef.current || isManual)) {
+          setVisionStatus(vis);
+        }
+      }
     } catch (err) {
       console.error('Failed to load telemetry data:', err);
     } finally {
@@ -43,6 +41,7 @@ export const LiveMonitoringPage: React.FC<{ plantId: number }> = ({ plantId }) =
   };
 
   useEffect(() => {
+    hasRtdbSnapshotRef.current = false;
     setVisionStatus(null);
     fetchMonitoringData();
 
@@ -54,7 +53,12 @@ export const LiveMonitoringPage: React.FC<{ plantId: number }> = ({ plantId }) =
       }
     });
     const unsubVisFb = subscribeFirebase(`vision_status/plant_${plantId}`, (payload: any) => {
-      setVisionStatus(payload && typeof payload === 'object' ? (payload as VisionStatus) : null);
+      if (payload && typeof payload === 'object') {
+        hasRtdbSnapshotRef.current = true;
+        setVisionStatus(payload as VisionStatus);
+      } else {
+        setVisionStatus(null);
+      }
     });
     const unsubEventsFb = subscribeRecentEvents(
       plantId,
@@ -62,13 +66,11 @@ export const LiveMonitoringPage: React.FC<{ plantId: number }> = ({ plantId }) =
       25
     );
 
-    const interval = setInterval(() => fetchMonitoringData(false), 10000);
     return () => {
       unsubConn();
       unsubVisWs();
       unsubVisFb();
       unsubEventsFb();
-      clearInterval(interval);
     };
   }, [plantId, subscribe]);
 
