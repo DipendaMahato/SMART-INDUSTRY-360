@@ -1,7 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import {
-  Cpu,
   ArrowRight,
   Flame,
   HardHat,
@@ -93,25 +92,6 @@ export const HomePage: React.FC = () => {
           <p className="animate-fade-up-2 mt-5 text-base sm:text-lg text-slate-400 max-w-2xl mx-auto leading-relaxed">
             Real-time computer vision for fire detection, PPE compliance, fall alerts, and forklift proximity.
           </p>
-
-          <div className="animate-fade-up-3 mt-9 flex flex-wrap items-center justify-center gap-4">
-            <Link
-              to="/app/overview"
-              className="group px-7 py-3.5 rounded-2xl text-sm font-bold bg-gradient-to-r from-blue-600 via-blue-500 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white shadow-2xl shadow-blue-600/30 flex items-center gap-2.5 transition-all duration-300 hover:-translate-y-0.5"
-            >
-              <Cpu className="w-4 h-4 transition-transform duration-300 group-hover:rotate-12" />
-              <span>Open Command Dashboard</span>
-              <ArrowRight className="w-4 h-4 transition-transform duration-300 group-hover:translate-x-1" />
-            </Link>
-
-            <Link
-              to="/app/monitoring"
-              className="group px-7 py-3.5 rounded-2xl text-sm font-bold bg-slate-900/90 hover:bg-slate-800 text-slate-200 border border-slate-700 hover:border-emerald-500/50 flex items-center gap-2.5 transition-all duration-300 hover:-translate-y-0.5 shadow-xl"
-            >
-              <Activity className="w-4 h-4 text-emerald-400" />
-              <span>Live Monitoring</span>
-            </Link>
-          </div>
         </div>
       </section>
 
