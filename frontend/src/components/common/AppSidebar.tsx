@@ -3,7 +3,6 @@ import { NavLink } from 'react-router-dom';
 import {
   LayoutDashboard,
   Activity,
-  FileBarChart,
   ChevronLeft,
   ChevronRight,
 } from 'lucide-react';
@@ -25,12 +24,6 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
       items: [
         { label: 'Overview Dashboard',    path: '/app/overview',          icon: LayoutDashboard },
         { label: 'Live Monitoring',       path: '/app/monitoring',        icon: Activity },
-      ],
-    },
-    {
-      group: 'Compliance & Admin',
-      items: [
-        { label: 'Reports & Analytics',   path: '/app/reports',          icon: FileBarChart },
       ],
     },
   ];

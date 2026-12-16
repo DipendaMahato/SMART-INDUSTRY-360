@@ -18,7 +18,6 @@ import { WorkerPortalPage } from './pages/worker/WorkerPortalPage';
 // Command Center Pages
 import { OverviewDashboardPage } from './pages/app/OverviewDashboardPage';
 import { LiveMonitoringPage } from './pages/app/LiveMonitoringPage';
-import { ReportsPage } from './pages/app/ReportsPage';
 
 // Public Shell
 const PublicLayout: React.FC = () => {
@@ -137,7 +136,7 @@ export const App: React.FC = () => {
               <Route index element={<Navigate to="/app/overview" replace />} />
               <Route path="overview" element={<PlantRoute component={OverviewDashboardPage} />} />
               <Route path="monitoring" element={<PlantRoute component={LiveMonitoringPage} />} />
-              <Route path="reports" element={<PlantRoute component={ReportsPage} />} />
+              <Route path="reports" element={<Navigate to="/app/monitoring" replace />} />
               <Route path="*" element={<Navigate to="/app/overview" replace />} />
             </Route>
 
