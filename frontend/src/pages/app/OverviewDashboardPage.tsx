@@ -1,13 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
-  Activity,
   Flame,
   Cpu,
   FileBarChart,
   ShieldCheck,
   RefreshCw,
   Clock,
-  ArrowRight,
   Camera,
   HardHat,
   UserX,
@@ -16,7 +14,6 @@ import {
   VolumeX,
   Gauge,
 } from 'lucide-react';
-import { Link } from 'react-router-dom';
 import { api } from '../../services/api';
 import { subscribe as subscribeFirebase, subscribeRecentEvents, subscribeFirebaseConnection } from '../../services/firebase';
 import { useWebSocket } from '../../context/WebSocketContext';
@@ -456,82 +453,6 @@ export const OverviewDashboardPage: React.FC<{ plantId: number }> = ({ plantId }
             </div>
           </div>
         </div>
-
-        {/* Live RTDB Events Feed */}
-        {rtdbEvents.length > 0 && (
-          <div className="relative pt-4 border-t border-slate-800/80 space-y-2.5">
-            <div className="text-[11px] font-mono uppercase tracking-wider text-slate-400 font-bold">
-              Live Firebase Event Stream ({rtdbEvents.length})
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-              {rtdbEvents.map((ev) => (
-                <div
-                  key={ev.id}
-                  className={`px-3.5 py-2.5 rounded-xl border text-xs flex items-center justify-between gap-2 transition-all ${
-                    ev.status === 'ACTIVE'
-                      ? 'bg-rose-950/45 border-rose-600/70 text-rose-200 hazard-glow-red'
-                      : 'bg-slate-950/75 border-slate-800 text-slate-300 hover:border-slate-700'
-                  }`}
-                >
-                  <div className="min-w-0">
-                    <div className="font-mono font-bold truncate">
-                      [{ev.type}] {ev.title || ev.type}
-                    </div>
-                    <div className="text-[10px] text-slate-400 font-mono truncate">
-                      {ev.started_at ? new Date(ev.started_at).toLocaleString() : '—'}
-                      {ev.confidence ? ` · ${(ev.confidence * 100).toFixed(1)}%` : ''}
-                      {ev.gap_ratio != null ? ` · Gap ${ev.gap_ratio}` : ''}
-                    </div>
-                  </div>
-                  <span
-                    className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold shrink-0 ${
-                      ev.status === 'ACTIVE'
-                        ? 'bg-rose-600 text-white animate-pulse'
-                        : 'bg-emerald-950 text-emerald-400 border border-emerald-800'
-                    }`}
-                  >
-                    {ev.status}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* ── Quick Actions Row ── */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <Link
-          to="/app/monitoring"
-          className="dashboard-card flex items-center gap-3 p-4 rounded-2xl border bg-gradient-to-r from-blue-950/40 to-slate-900 border-blue-800/40 hover:border-blue-500/50 group"
-        >
-          <span className="flex items-center justify-center w-9 h-9 rounded-xl bg-blue-500/15 border border-blue-500/30 group-hover:scale-105 transition-transform">
-            <Activity className="w-4 h-4 text-blue-400" />
-          </span>
-          <div>
-            <div className="text-xs font-bold text-white group-hover:text-blue-300 transition-colors">
-              Live Camera &amp; Alert Stream
-            </div>
-            <div className="text-[11px] text-slate-400">Full 4-channel telemetry &amp; RTDB events</div>
-          </div>
-          <ArrowRight className="w-4 h-4 text-blue-400 ml-auto group-hover:translate-x-1 transition-transform" />
-        </Link>
-
-        <Link
-          to="/app/reports"
-          className="dashboard-card flex items-center gap-3 p-4 rounded-2xl border bg-gradient-to-r from-amber-950/35 to-slate-900 border-amber-800/40 hover:border-amber-500/50 group"
-        >
-          <span className="flex items-center justify-center w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/30 group-hover:scale-105 transition-transform">
-            <FileBarChart className="w-4 h-4 text-amber-400" />
-          </span>
-          <div>
-            <div className="text-xs font-bold text-white group-hover:text-amber-300 transition-colors">
-              Evidence Reports &amp; Event Ledger
-            </div>
-            <div className="text-[11px] text-slate-400">Detection logs, CSV export &amp; print view</div>
-          </div>
-          <ArrowRight className="w-4 h-4 text-amber-400 ml-auto group-hover:translate-x-1 transition-transform" />
-        </Link>
       </div>
     </div>
   );
