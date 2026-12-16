@@ -20,6 +20,28 @@ import { VisionStatus, RTDBEvent } from '../../types';
 import { useWebSocket } from '../../context/WebSocketContext';
 import { subscribe as subscribeFirebase, subscribeRecentEvents, subscribeFirebaseConnection } from '../../services/firebase';
 
+const formatViolationTag = (raw: string) =>
+  raw
+    .replace(/^(NO[-_\s]+)/i, 'Missing ')
+    .replace(/[-_]+/g, ' ')
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+
+const EVENT_DISPLAY_MAP: Record<string, string> = {
+  FIRE: 'Fire Detection',
+  PPE: 'PPE Violation',
+  FALL: 'Fall Detection',
+  PROXIMITY: 'Forklift Proximity',
+  MANUAL: 'Manual Capture',
+};
+
+const formatEventTitle = (ev: RTDBEvent) => {
+  const base = EVENT_DISPLAY_MAP[ev.type] || ev.type;
+  if (ev.violations?.length) {
+    return `${base} · ${ev.violations.map(formatViolationTag).join(', ')}`;
+  }
+  return base;
+};
+
 export const LiveMonitoringPage: React.FC<{ plantId: number }> = ({ plantId }) => {
   const { subscribe } = useWebSocket();
   const [visionStatus, setVisionStatus] = useState<VisionStatus | null>(null);
@@ -30,14 +52,14 @@ export const LiveMonitoringPage: React.FC<{ plantId: number }> = ({ plantId }) =
   const [loadingSnapshotId, setLoadingSnapshotId] = useState<string | null>(null);
   const hasRtdbSnapshotRef = useRef(false);
 
-  const openRtdbSnapshot = async (ev: RTDBEvent) => {
+  const openSnapshot = async (ev: RTDBEvent) => {
     try {
       setLoadingSnapshotId(ev.id);
       const res = await api.getRtdbEventImage(ev.id);
       const imageUrl = res?.image_data_url || res?.image_url;
       if (imageUrl) {
         setSnapshotPreview({
-          title: `[${ev.type}] ${ev.title || ev.type}`,
+          title: formatEventTitle(ev),
           imageUrl,
           capturedAt: res?.captured_at || ev.started_at || undefined,
         });
@@ -101,6 +123,22 @@ export const LiveMonitoringPage: React.FC<{ plantId: number }> = ({ plantId }) =
 
   const lastVisionTs = visionStatus?.last_updated || (visionStatus as any)?.last_update;
 
+  const fireActive = Boolean(visionStatus?.fire?.active);
+  const fireConf = Number(visionStatus?.fire?.confidence ?? 0);
+  const firePct = Math.min(Math.round(fireConf * 100), 100);
+
+  const ppeActive = Boolean(visionStatus?.ppe?.violation_active ?? (visionStatus?.ppe as any)?.active);
+  const ppeViolations = visionStatus?.ppe?.violations || [];
+
+  const fallActive = Boolean(visionStatus?.fall?.active);
+  const fallConf = Number(visionStatus?.fall?.confidence ?? 0);
+  const fallPct = Math.min(Math.round(fallConf * 100), 100);
+
+  const proxActive = Boolean(visionStatus?.proximity?.active);
+  const gapRatio = visionStatus?.proximity?.closest_gap_ratio;
+  const gapLimit = visionStatus?.proximity?.gap_threshold ?? 0.08;
+  const detectionCount = visionStatus?.detection_count ?? 0;
+
   return (
     <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto">
       {/* ── Page Header ── */}
@@ -114,20 +152,30 @@ export const LiveMonitoringPage: React.FC<{ plantId: number }> = ({ plantId }) =
             <div>
               <h1 className="text-xl sm:text-2xl font-black tracking-tight text-white flex flex-wrap items-center gap-2.5">
                 Live Safety Monitoring
-                <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold border ${
-                  rtdbOnline
-                    ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/25'
-                    : 'bg-amber-500/10 text-amber-300 border-amber-500/25'
-                }`}>
+                <span
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold border ${
+                    rtdbOnline
+                      ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/25'
+                      : 'bg-amber-500/10 text-amber-300 border-amber-500/25'
+                  }`}
+                >
                   <span className="relative flex h-2 w-2">
-                    <span className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${rtdbOnline ? 'bg-emerald-400' : 'bg-amber-400'}`} />
-                    <span className={`relative inline-flex rounded-full h-2 w-2 ${rtdbOnline ? 'bg-emerald-400' : 'bg-amber-400'}`} />
+                    <span
+                      className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${
+                        rtdbOnline ? 'bg-emerald-400' : 'bg-amber-400'
+                      }`}
+                    />
+                    <span
+                      className={`relative inline-flex rounded-full h-2 w-2 ${
+                        rtdbOnline ? 'bg-emerald-400' : 'bg-amber-400'
+                      }`}
+                    />
                   </span>
-                  {rtdbOnline ? 'LIVE RTDB' : 'CONNECTING'}
+                  {rtdbOnline ? 'LIVE' : 'SYNCING'}
                 </span>
               </h1>
               <p className="text-xs sm:text-sm text-slate-400 mt-0.5">
-                Real-time camera telemetry, alarm state, and 4-model YOLO11 detection stream.
+                Real-time camera telemetry, safety alarms, and alert history.
               </p>
             </div>
           </div>
@@ -139,7 +187,7 @@ export const LiveMonitoringPage: React.FC<{ plantId: number }> = ({ plantId }) =
               className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-950/80 border border-slate-700 text-slate-200 hover:text-white hover:border-emerald-500/40 text-xs font-semibold transition-all shadow-sm disabled:opacity-50"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin text-emerald-400' : ''}`} />
-              <span>Refresh Stream</span>
+              <span>Refresh</span>
             </button>
             <a
               href={api.getExportUrl(plantId)}
@@ -161,7 +209,7 @@ export const LiveMonitoringPage: React.FC<{ plantId: number }> = ({ plantId }) =
         </div>
       </div>
 
-      {/* ── Live YOLO11 Camera Vision Stream ── */}
+      {/* ── Live Camera Vision Stream ── */}
       <div className="relative overflow-hidden p-5 sm:p-6 rounded-2xl bg-slate-900/95 border border-slate-800 shadow-2xl dashboard-grid-bg animate-fade-up-1 space-y-5">
         {visionStatus?.camera_connected && (
           <div className="pointer-events-none absolute inset-y-0 w-1/3 bg-gradient-to-r from-transparent via-emerald-500/5 to-transparent animate-sweep-x" />
@@ -174,9 +222,9 @@ export const LiveMonitoringPage: React.FC<{ plantId: number }> = ({ plantId }) =
             </div>
             <div>
               <h2 className="text-sm sm:text-base font-bold text-white flex flex-wrap items-center gap-2">
-                <span>Live YOLO11 Camera Stream</span>
+                <span>AI Safety Camera Stream</span>
                 <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-blue-500/10 text-blue-300 border border-blue-500/25">
-                  {visionStatus?.device_id || 'camera_1'}
+                  {visionStatus?.device_id === 'camera_1' ? 'CAM-01' : (visionStatus?.device_id || 'CAM-01')}
                 </span>
                 <span
                   className={`font-mono text-[10px] px-2.5 py-0.5 rounded-full border font-bold ${
@@ -185,11 +233,11 @@ export const LiveMonitoringPage: React.FC<{ plantId: number }> = ({ plantId }) =
                       : 'bg-slate-800 text-slate-400 border-slate-700'
                   }`}
                 >
-                  {visionStatus?.monitor_connected && visionStatus?.camera_connected ? '● STREAMING' : '○ STANDBY'}
+                  {visionStatus?.monitor_connected && visionStatus?.camera_connected ? 'STREAMING' : 'STANDBY'}
                 </span>
               </h2>
               <p className="text-[11px] text-slate-400 mt-0.5">
-                Firebase RTDB (<code className="font-mono text-slate-300">vision_status/plant_{plantId}</code>)
+                4-Channel AI Vision Safety Monitoring
               </p>
             </div>
           </div>
@@ -202,7 +250,7 @@ export const LiveMonitoringPage: React.FC<{ plantId: number }> = ({ plantId }) =
                   : 'bg-slate-950 text-slate-400 border-slate-800'
               }`}
             >
-              CAM: {visionStatus?.camera_connected ? 'CONNECTED' : 'OFFLINE'}
+              {visionStatus?.camera_connected ? 'Camera Online' : 'Camera Offline'}
             </span>
             <span
               className={`px-2.5 py-1 rounded-lg border font-bold flex items-center gap-1.5 ${
@@ -212,223 +260,188 @@ export const LiveMonitoringPage: React.FC<{ plantId: number }> = ({ plantId }) =
               }`}
             >
               {visionStatus?.alarm_active ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
-              ALARM: {visionStatus?.alarm_active ? 'ON' : 'OFF'}
+              {visionStatus?.alarm_active ? 'Alarm Active' : 'Alarm Off'}
             </span>
             <span className="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 text-white font-bold">
-              FPS: {(visionStatus?.fps ?? 0).toFixed(1)}
+              {(visionStatus?.fps ?? 0).toFixed(1)} FPS
             </span>
             <span className="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 text-purple-300 font-bold">
-              OBJECTS: {visionStatus?.detection_count ?? 0}
+              {detectionCount} Objects
             </span>
           </div>
         </div>
 
-        {/* 4 YOLO11 Model Telemetry Channels */}
+        {/* 4 Vision Safety Channel Cards */}
         <div className="relative grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
           {/* Channel 1: Fire */}
-          {(() => {
-            const active = visionStatus?.fire?.active ?? false;
-            const pct = Math.min(Math.round((visionStatus?.fire?.confidence ?? 0) * 100), 100);
-            return (
-              <div className={`dashboard-card p-4 rounded-xl border space-y-3 ${active ? 'bg-rose-950/45 border-rose-500/80 hazard-glow-red' : 'bg-slate-950/85 border-slate-800/90'}`}>
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded bg-orange-500/10 text-orange-400 border border-orange-500/20">
-                      CAM-FIRE-01
-                    </span>
-                    <h3 className="font-bold text-white text-xs mt-1.5">Fire Detection</h3>
-                  </div>
-                  <div className={`p-1.5 rounded-lg border ${active ? 'bg-rose-500/20 border-rose-500/40 text-rose-400' : 'bg-orange-500/10 border-orange-500/20 text-orange-400'}`}>
-                    <Flame className={`w-4 h-4 ${active ? 'animate-pulse' : ''}`} />
-                  </div>
-                </div>
-                <div className={`text-xs font-mono font-bold ${active ? 'text-rose-400' : 'text-emerald-400'}`}>
-                  {visionStatus?.fire?.status_text || 'FIRE: NORMAL'}
-                </div>
-                <div className="space-y-1.5">
-                  <div className="flex justify-between text-[11px] font-mono">
-                    <span className="text-slate-400">Confidence</span>
-                    <span className="text-white font-bold">{((visionStatus?.fire?.confidence ?? 0) * 100).toFixed(1)}%</span>
-                  </div>
-                  <div className="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden">
-                    <div className={`h-full rounded-full transition-all duration-700 ${active ? 'bg-rose-500' : 'bg-emerald-500'}`} style={{ width: `${pct}%` }} />
-                  </div>
-                  <div className="flex justify-between text-[10px] font-mono text-slate-500">
-                    <span>Threshold: 30%</span>
-                    <span className="text-slate-300">Saved: {visionStatus?.evidence_counts?.FIRE ?? 0}</span>
-                  </div>
-                </div>
+          <div className={`dashboard-card p-4 rounded-xl border flex flex-col justify-between space-y-3 ${fireActive ? 'bg-rose-950/45 border-rose-500/80 hazard-glow-red' : 'bg-slate-950/85 border-slate-800/90'}`}>
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-slate-200">Fire Detection</span>
+              <div className={`p-1.5 rounded-lg border ${fireActive ? 'bg-rose-500/20 border-rose-500/40 text-rose-400' : 'bg-orange-500/10 border-orange-500/20 text-orange-400'}`}>
+                <Flame className={`w-4 h-4 ${fireActive ? 'animate-pulse' : ''}`} />
               </div>
-            );
-          })()}
+            </div>
+            <div className={`text-lg font-black tracking-tight ${fireActive ? 'text-rose-400' : 'text-emerald-400'}`}>
+              {fireActive ? 'Fire Detected' : 'Normal'}
+            </div>
+            <div className="space-y-1.5">
+              <div className="flex justify-between text-[11px] text-slate-400">
+                <span>Confidence</span>
+                <span className="font-mono text-white font-bold">{(fireConf * 100).toFixed(1)}%</span>
+              </div>
+              <div className="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                <div className={`h-full rounded-full transition-all duration-700 ${fireActive ? 'bg-rose-500' : 'bg-emerald-500'}`} style={{ width: `${firePct}%` }} />
+              </div>
+              <div className="flex justify-between text-[11px] text-slate-400">
+                <span>Limit 30%</span>
+                <span>Alerts <strong className="font-mono text-slate-200">{visionStatus?.evidence_counts?.FIRE ?? 0}</strong></span>
+              </div>
+            </div>
+          </div>
 
           {/* Channel 2: PPE */}
-          {(() => {
-            const active = Boolean(visionStatus?.ppe?.violation_active ?? (visionStatus?.ppe as any)?.active);
-            const violations = visionStatus?.ppe?.violations || [];
-            return (
-              <div className={`dashboard-card p-4 rounded-xl border space-y-3 ${active ? 'bg-rose-950/45 border-rose-500/80 hazard-glow-red' : 'bg-slate-950/85 border-slate-800/90'}`}>
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded bg-amber-500/10 text-amber-400 border border-amber-500/20">
-                      CAM-PPE-01
-                    </span>
-                    <h3 className="font-bold text-white text-xs mt-1.5">PPE Detection</h3>
-                  </div>
-                  <div className={`p-1.5 rounded-lg border ${active ? 'bg-rose-500/20 border-rose-500/40 text-rose-400' : 'bg-amber-500/10 border-amber-500/20 text-amber-400'}`}>
-                    <HardHat className={`w-4 h-4 ${active ? 'animate-pulse' : ''}`} />
-                  </div>
-                </div>
-                <div className={`text-xs font-mono font-bold ${active ? 'text-rose-400' : 'text-emerald-400'}`}>
-                  {visionStatus?.ppe?.status_text || 'PPE: NO VIOLATION CLASS DETECTED'}
-                </div>
-                <div className="min-h-[38px] flex flex-wrap gap-1 items-start">
-                  {violations.length > 0 ? (
-                    violations.map((v) => (
-                      <span key={v} className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-rose-950 text-rose-300 border border-rose-700">
-                        {v}
-                      </span>
-                    ))
-                  ) : (
-                    <span className="text-[11px] font-mono text-slate-500">No active violation classes</span>
-                  )}
-                </div>
-                <div className="flex justify-between text-[10px] font-mono text-slate-500">
-                  <span>Threshold: 35%</span>
-                  <span className="text-slate-300">Saved: {visionStatus?.evidence_counts?.PPE ?? 0}</span>
-                </div>
+          <div className={`dashboard-card p-4 rounded-xl border flex flex-col justify-between space-y-3 ${ppeActive ? 'bg-rose-950/45 border-rose-500/80 hazard-glow-red' : 'bg-slate-950/85 border-slate-800/90'}`}>
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-slate-200">PPE Compliance</span>
+              <div className={`p-1.5 rounded-lg border ${ppeActive ? 'bg-rose-500/20 border-rose-500/40 text-rose-400' : 'bg-amber-500/10 border-amber-500/20 text-amber-400'}`}>
+                <HardHat className={`w-4 h-4 ${ppeActive ? 'animate-pulse' : ''}`} />
               </div>
-            );
-          })()}
+            </div>
+            <div className={`text-lg font-black tracking-tight ${ppeActive ? 'text-rose-400' : 'text-emerald-400'}`}>
+              {ppeActive ? 'Violation' : 'Compliant'}
+            </div>
+            <div className="space-y-1.5">
+              <div className="min-h-[24px] flex flex-wrap gap-1 items-center">
+                {ppeViolations.length > 0 ? (
+                  ppeViolations.map((v) => (
+                    <span key={v} className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-rose-950/90 text-rose-200 border border-rose-700/80">
+                      {formatViolationTag(v)}
+                    </span>
+                  ))
+                ) : (
+                  <span className="text-[11px] text-slate-500">All gear verified</span>
+                )}
+              </div>
+              <div className="flex justify-between text-[11px] text-slate-400">
+                <span>Limit 35%</span>
+                <span>Alerts <strong className="font-mono text-slate-200">{visionStatus?.evidence_counts?.PPE ?? 0}</strong></span>
+              </div>
+            </div>
+          </div>
 
           {/* Channel 3: Fall */}
-          {(() => {
-            const active = visionStatus?.fall?.active ?? false;
-            const pct = Math.min(Math.round((visionStatus?.fall?.confidence ?? 0) * 100), 100);
-            return (
-              <div className={`dashboard-card p-4 rounded-xl border space-y-3 ${active ? 'bg-rose-950/45 border-rose-500/80 hazard-glow-red' : 'bg-slate-950/85 border-slate-800/90'}`}>
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded bg-purple-500/10 text-purple-400 border border-purple-500/20">
-                      CAM-FALL-01
-                    </span>
-                    <h3 className="font-bold text-white text-xs mt-1.5">Fallen-Person</h3>
-                  </div>
-                  <div className={`p-1.5 rounded-lg border ${active ? 'bg-rose-500/20 border-rose-500/40 text-rose-400' : 'bg-purple-500/10 border-purple-500/20 text-purple-400'}`}>
-                    <UserX className={`w-4 h-4 ${active ? 'animate-pulse' : ''}`} />
-                  </div>
-                </div>
-                <div className={`text-xs font-mono font-bold ${active ? 'text-rose-400' : 'text-emerald-400'}`}>
-                  {visionStatus?.fall?.status_text || 'FALL: NORMAL'}
-                </div>
-                <div className="space-y-1.5">
-                  <div className="flex justify-between text-[11px] font-mono">
-                    <span className="text-slate-400">Fall Confidence</span>
-                    <span className="text-white font-bold">{((visionStatus?.fall?.confidence ?? 0) * 100).toFixed(1)}%</span>
-                  </div>
-                  <div className="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden">
-                    <div className={`h-full rounded-full transition-all duration-700 ${active ? 'bg-rose-500' : 'bg-purple-500'}`} style={{ width: `${pct}%` }} />
-                  </div>
-                  <div className="flex justify-between text-[10px] font-mono text-slate-500">
-                    <span>Threshold: 35%</span>
-                    <span className="text-slate-300">Saved: {visionStatus?.evidence_counts?.FALL ?? 0}</span>
-                  </div>
-                </div>
+          <div className={`dashboard-card p-4 rounded-xl border flex flex-col justify-between space-y-3 ${fallActive ? 'bg-rose-950/45 border-rose-500/80 hazard-glow-red' : 'bg-slate-950/85 border-slate-800/90'}`}>
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-slate-200">Fall Detection</span>
+              <div className={`p-1.5 rounded-lg border ${fallActive ? 'bg-rose-500/20 border-rose-500/40 text-rose-400' : 'bg-purple-500/10 border-purple-500/20 text-purple-400'}`}>
+                <UserX className={`w-4 h-4 ${fallActive ? 'animate-pulse' : ''}`} />
               </div>
-            );
-          })()}
+            </div>
+            <div className={`text-lg font-black tracking-tight ${fallActive ? 'text-rose-400' : 'text-emerald-400'}`}>
+              {fallActive ? 'Fall Detected' : 'Normal'}
+            </div>
+            <div className="space-y-1.5">
+              <div className="flex justify-between text-[11px] text-slate-400">
+                <span>Confidence</span>
+                <span className="font-mono text-white font-bold">{(fallConf * 100).toFixed(1)}%</span>
+              </div>
+              <div className="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                <div className={`h-full rounded-full transition-all duration-700 ${fallActive ? 'bg-rose-500' : 'bg-purple-500'}`} style={{ width: `${fallPct}%` }} />
+              </div>
+              <div className="flex justify-between text-[11px] text-slate-400">
+                <span>Limit 35%</span>
+                <span>Alerts <strong className="font-mono text-slate-200">{visionStatus?.evidence_counts?.FALL ?? 0}</strong></span>
+              </div>
+            </div>
+          </div>
 
           {/* Channel 4: Proximity */}
-          {(() => {
-            const active = visionStatus?.proximity?.active ?? false;
-            const gap = visionStatus?.proximity?.closest_gap_ratio;
-            const limit = visionStatus?.proximity?.gap_threshold ?? 0.08;
-            return (
-              <div className={`dashboard-card p-4 rounded-xl border space-y-3 ${active ? 'bg-rose-950/45 border-rose-500/80 hazard-glow-red' : 'bg-slate-950/85 border-slate-800/90'}`}>
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded bg-cyan-500/10 text-cyan-400 border border-cyan-500/20">
-                      CAM-PROX-01
-                    </span>
-                    <h3 className="font-bold text-white text-xs mt-1.5">Worker-Forklift</h3>
-                  </div>
-                  <div className={`p-1.5 rounded-lg border ${active ? 'bg-rose-500/20 border-rose-500/40 text-rose-400' : 'bg-cyan-500/10 border-cyan-500/20 text-cyan-400'}`}>
-                    <Truck className={`w-4 h-4 ${active ? 'animate-pulse' : ''}`} />
-                  </div>
-                </div>
-                <div className={`text-xs font-mono font-bold ${active ? 'text-rose-400' : 'text-emerald-400'}`}>
-                  {visionStatus?.proximity?.status_text || 'PROXIMITY: NO VISUAL RISK'}
-                </div>
-                <div className="space-y-1.5">
-                  <div className="flex justify-between text-[11px] font-mono">
-                    <span className="text-slate-400">Closest Gap Ratio</span>
-                    <span className={`font-bold ${active ? 'text-rose-400' : 'text-white'}`}>
-                      {gap != null ? gap.toFixed(4) : '—'}
-                    </span>
-                  </div>
-                  <div className="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden">
-                    <div
-                      className={`h-full rounded-full transition-all duration-700 ${active ? 'bg-rose-500' : 'bg-cyan-400'}`}
-                      style={{
-                        width:
-                          gap != null
-                            ? `${Math.max(8, Math.min(100, Math.round((limit / Math.max(gap, 0.01)) * 50)))}%`
-                            : '0%',
-                      }}
-                    />
-                  </div>
-                  <div className="flex justify-between text-[10px] font-mono text-slate-500">
-                    <span>Risk Limit: ≤ {limit}</span>
-                    <span className="text-slate-300">Saved: {visionStatus?.evidence_counts?.PROXIMITY ?? 0}</span>
-                  </div>
-                </div>
+          <div className={`dashboard-card p-4 rounded-xl border flex flex-col justify-between space-y-3 ${proxActive ? 'bg-rose-950/45 border-rose-500/80 hazard-glow-red' : 'bg-slate-950/85 border-slate-800/90'}`}>
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-slate-200">Forklift Proximity</span>
+              <div className={`p-1.5 rounded-lg border ${proxActive ? 'bg-rose-500/20 border-rose-500/40 text-rose-400' : 'bg-cyan-500/10 border-cyan-500/20 text-cyan-400'}`}>
+                <Truck className={`w-4 h-4 ${proxActive ? 'animate-pulse' : ''}`} />
               </div>
-            );
-          })()}
+            </div>
+            <div className={`text-lg font-black tracking-tight ${proxActive ? 'text-rose-400' : 'text-emerald-400'}`}>
+              {proxActive ? 'Risk Alert' : 'Safe Distance'}
+            </div>
+            <div className="space-y-1.5">
+              <div className="flex justify-between text-[11px] text-slate-400">
+                <span>Proximity Gap</span>
+                <span className={`font-mono font-bold ${proxActive ? 'text-rose-400' : 'text-white'}`}>
+                  {gapRatio != null ? gapRatio.toFixed(3) : '—'}
+                </span>
+              </div>
+              <div className="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                <div
+                  className={`h-full rounded-full transition-all duration-700 ${proxActive ? 'bg-rose-500' : 'bg-cyan-400'}`}
+                  style={{
+                    width:
+                      gapRatio != null
+                        ? `${Math.max(8, Math.min(100, Math.round((gapLimit / Math.max(gapRatio, 0.01)) * 50)))}%`
+                        : '0%',
+                  }}
+                />
+              </div>
+              <div className="flex justify-between text-[11px] text-slate-400">
+                <span>Limit ≤ {gapLimit}</span>
+                <span>Alerts <strong className="font-mono text-slate-200">{visionStatus?.evidence_counts?.PROXIMITY ?? 0}</strong></span>
+              </div>
+            </div>
+          </div>
         </div>
 
-        {/* Live Vision Events & Evidence Bar */}
-        <div className="relative pt-3 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-3 text-[11px] font-mono">
+        {/* Captured Alerts Summary Bar */}
+        <div className="relative pt-3 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-3 text-[11px]">
           <div className="flex flex-wrap items-center gap-2 text-slate-400">
-            <span>Evidence Saved ({visionStatus?.total_evidence_images ?? 0}):</span>
-            {['FIRE', 'PPE', 'FALL', 'PROXIMITY', 'MANUAL'].map((et) => (
+            <span className="font-semibold text-slate-300">
+              Captured Alerts ({visionStatus?.total_evidence_images ?? 0}):
+            </span>
+            {[
+              { key: 'FIRE', label: 'Fire' },
+              { key: 'PPE', label: 'PPE' },
+              { key: 'FALL', label: 'Fall' },
+              { key: 'PROXIMITY', label: 'Proximity' },
+              { key: 'MANUAL', label: 'Manual' },
+            ].map(({ key, label }) => (
               <span
-                key={et}
+                key={key}
                 className="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 hover:border-blue-500/40 text-slate-300 transition-colors"
               >
-                {et}: <strong className="text-blue-400">{visionStatus?.evidence_counts?.[et] ?? 0}</strong>
+                {label}: <strong className="font-mono text-blue-400">{visionStatus?.evidence_counts?.[key] ?? 0}</strong>
               </span>
             ))}
           </div>
           {lastVisionTs && (
-            <span className="text-slate-400 flex items-center gap-1.5">
+            <span className="text-slate-400 font-mono flex items-center gap-1.5">
               <Clock className="w-3.5 h-3.5 text-blue-400" />
-              Last Vision Sync: {new Date(lastVisionTs).toLocaleTimeString()}
+              Last Sync: {new Date(lastVisionTs).toLocaleTimeString()}
             </span>
           )}
         </div>
 
-        {/* Live Camera Events */}
+        {/* Recent Safety Events */}
         {rtdbEvents.length > 0 && (
           <div className="relative pt-2 space-y-2.5">
-            <div className="text-[10px] font-mono uppercase tracking-wider text-slate-400 font-bold">
-              Recent RTDB Camera Events ({rtdbEvents.length})
+            <div className="text-xs font-bold uppercase tracking-wider text-slate-400">
+              Recent Safety Events ({rtdbEvents.length})
             </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
               {rtdbEvents.map((ev) => (
                 <div
                   key={ev.id}
-                  className={`px-3.5 py-2.5 rounded-xl border text-xs flex items-center justify-between gap-2 transition-all ${
+                  className={`px-3.5 py-3 rounded-xl border text-xs flex items-center justify-between gap-2 transition-all ${
                     ev.status === 'ACTIVE'
                       ? 'bg-rose-950/45 border-rose-600/70 text-rose-200 hazard-glow-red'
                       : 'bg-slate-950/85 border-slate-800 text-slate-300 hover:border-slate-700'
                   }`}
                 >
                   <div className="min-w-0">
-                    <div className="font-mono font-bold truncate">
-                      {ev.type}: {ev.title || ev.type}
+                    <div className="font-semibold text-white truncate">
+                      {formatEventTitle(ev)}
                     </div>
-                    <div className="text-[10px] font-mono text-slate-400 truncate">
+                    <div className="text-[11px] font-mono text-slate-400 truncate mt-0.5">
                       {ev.started_at ? new Date(ev.started_at).toLocaleTimeString() : '—'}
                       {ev.confidence ? ` · ${(ev.confidence * 100).toFixed(1)}%` : ''}
                       {ev.gap_ratio != null ? ` · Gap ${ev.gap_ratio}` : ''}
@@ -437,13 +450,13 @@ export const LiveMonitoringPage: React.FC<{ plantId: number }> = ({ plantId }) =
                   <div className="flex items-center gap-1.5 shrink-0">
                     <button
                       type="button"
-                      onClick={() => openRtdbSnapshot(ev)}
+                      onClick={() => openSnapshot(ev)}
                       disabled={loadingSnapshotId === ev.id}
                       title="View Snapshot"
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-900 hover:bg-blue-600/20 border border-slate-700 hover:border-blue-500/40 text-blue-300 text-[10px] font-mono transition-colors disabled:opacity-50"
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-900 hover:bg-blue-600/20 border border-slate-700 hover:border-blue-500/40 text-blue-300 text-[10px] font-semibold transition-colors disabled:opacity-50"
                     >
                       <ImageIcon className="w-3 h-3" />
-                      <span>{loadingSnapshotId === ev.id ? '...' : 'Snap'}</span>
+                      <span>{loadingSnapshotId === ev.id ? '...' : 'Snapshot'}</span>
                     </button>
                     <span
                       className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
@@ -474,7 +487,7 @@ export const LiveMonitoringPage: React.FC<{ plantId: number }> = ({ plantId }) =
           >
             <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
               <div>
-                <div className="text-sm font-bold text-white font-mono">{snapshotPreview.title}</div>
+                <div className="text-sm font-bold text-white">{snapshotPreview.title}</div>
                 {snapshotPreview.capturedAt && (
                   <div className="text-[11px] text-slate-400 font-mono">
                     Captured: {new Date(snapshotPreview.capturedAt).toLocaleString()}
