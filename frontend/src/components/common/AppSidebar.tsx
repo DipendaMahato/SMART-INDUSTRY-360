@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { NavLink } from 'react-router-dom';
 import {
-  LayoutDashboard,
   Activity,
   Cpu,
   ChevronLeft,
@@ -23,7 +22,6 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
     {
       group: 'Operations',
       items: [
-        { label: 'Overview Dashboard',    path: '/app/overview',          icon: LayoutDashboard },
         { label: 'Live Monitoring',       path: '/app/monitoring',        icon: Activity },
         { label: 'Sensor Dashboard',      path: '/app/sensors',           icon: Cpu },
       ],

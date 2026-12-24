@@ -14,6 +14,9 @@ import {
   Printer,
   Image as ImageIcon,
   X,
+  ShieldCheck,
+  Gauge,
+  FileBarChart,
 } from 'lucide-react';
 import { api } from '../../services/api';
 import { VisionStatus, RTDBEvent } from '../../types';
@@ -138,6 +141,14 @@ export const LiveMonitoringPage: React.FC<{ plantId: number }> = ({ plantId }) =
   const gapRatio = visionStatus?.proximity?.closest_gap_ratio;
   const gapLimit = visionStatus?.proximity?.gap_threshold ?? 0.08;
   const detectionCount = visionStatus?.detection_count ?? 0;
+  const activeEventsCount = rtdbEvents.filter((e) => e.status === 'ACTIVE').length;
+  const visionEvidenceTotal =
+    visionStatus?.total_evidence_images ??
+    (visionStatus?.evidence_counts?.FIRE ?? 0) +
+      (visionStatus?.evidence_counts?.PPE ?? 0) +
+      (visionStatus?.evidence_counts?.FALL ?? 0) +
+      (visionStatus?.evidence_counts?.PROXIMITY ?? 0) +
+      (visionStatus?.evidence_counts?.MANUAL ?? 0);
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto">
@@ -209,23 +220,156 @@ export const LiveMonitoringPage: React.FC<{ plantId: number }> = ({ plantId }) =
         </div>
       </div>
 
+      {/* ── Key Telemetry Strip ── */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 animate-fade-up">
+        {/* 1 — Camera Feed */}
+        <div
+          className={`dashboard-card p-4 rounded-2xl border shadow-lg ${
+            visionStatus?.camera_connected
+              ? 'bg-gradient-to-br from-emerald-950/50 via-slate-900 to-slate-900 border-emerald-500/40 hazard-glow-green'
+              : 'bg-gradient-to-br from-slate-900 to-slate-950/90 border-slate-800'
+          }`}
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+              Camera Feed
+            </span>
+            <div
+              className={`p-1.5 rounded-lg border ${
+                visionStatus?.camera_connected
+                  ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-400'
+                  : 'bg-blue-500/10 border-blue-500/20 text-blue-400'
+              }`}
+            >
+              <Camera className="w-4 h-4" />
+            </div>
+          </div>
+          <div className="mt-2.5 flex items-center justify-between gap-2">
+            <span
+              className={`text-2xl font-black font-mono tracking-tight ${
+                visionStatus?.camera_connected ? 'text-emerald-400' : 'text-white'
+              }`}
+            >
+              {visionStatus?.camera_connected ? 'ONLINE' : 'STANDBY'}
+            </span>
+            <span className="text-[10px] font-mono px-2 py-0.5 rounded-md bg-slate-950 border border-slate-800 text-blue-300 font-semibold uppercase">
+              {visionStatus?.device_id === 'camera_1' ? 'CAM-01' : (visionStatus?.device_id || 'CAM-01')}
+            </span>
+          </div>
+          <div className="mt-3 flex items-center justify-between text-[11px] text-slate-400 pt-2 border-t border-slate-800/70">
+            <span>Monitor</span>
+            <span className={`font-mono font-semibold ${visionStatus?.monitor_connected ? 'text-emerald-400' : 'text-slate-300'}`}>
+              {visionStatus?.monitor_connected ? 'Active' : 'Idle'}
+            </span>
+          </div>
+        </div>
+
+        {/* 2 — Safety Alarm */}
+        <div
+          className={`dashboard-card p-4 rounded-2xl border shadow-lg ${
+            visionStatus?.alarm_active || activeEventsCount > 0
+              ? 'bg-gradient-to-br from-rose-950/70 via-slate-900 to-slate-900 border-rose-500/60 hazard-glow-red'
+              : 'bg-gradient-to-br from-slate-900 to-slate-950/90 border-slate-800'
+          }`}
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+              Safety Alarm
+            </span>
+            <div
+              className={`p-1.5 rounded-lg border ${
+                visionStatus?.alarm_active
+                  ? 'bg-rose-500/20 border-rose-500/40 text-rose-400'
+                  : 'bg-emerald-500/10 border-emerald-500/25 text-emerald-400'
+              }`}
+            >
+              {visionStatus?.alarm_active ? (
+                <Volume2 className="w-4 h-4 animate-pulse" />
+              ) : (
+                <ShieldCheck className="w-4 h-4" />
+              )}
+            </div>
+          </div>
+          <div
+            className={`mt-2.5 text-2xl font-black font-mono tracking-tight ${
+              visionStatus?.alarm_active || activeEventsCount > 0
+                ? 'text-rose-400 animate-pulse'
+                : 'text-emerald-400'
+            }`}
+          >
+            {visionStatus?.alarm_active
+              ? 'TRIGGERED'
+              : activeEventsCount > 0
+              ? `${activeEventsCount} ACTIVE`
+              : 'ALL CLEAR'}
+          </div>
+          <div className="mt-3 flex items-center justify-between text-[11px] text-slate-400 pt-2 border-t border-slate-800/70">
+            <span>Active Hazards</span>
+            <span className={`font-mono font-semibold ${activeEventsCount > 0 ? 'text-rose-400' : 'text-slate-300'}`}>
+              {activeEventsCount}
+            </span>
+          </div>
+        </div>
+
+        {/* 3 — Inference Rate */}
+        <div className="dashboard-card p-4 rounded-2xl bg-gradient-to-br from-slate-900 to-slate-950/90 border border-slate-800 shadow-lg">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+              Inference Rate
+            </span>
+            <div className="p-1.5 rounded-lg bg-cyan-500/10 border border-cyan-500/25 text-cyan-400">
+              <Gauge className="w-4 h-4" />
+            </div>
+          </div>
+          <div className="mt-2.5 flex items-baseline gap-2">
+            <span className="text-2xl font-black font-mono text-white tabular-nums">
+              {(visionStatus?.fps ?? 0).toFixed(1)}
+            </span>
+            <span className="text-xs font-mono font-bold text-cyan-400">FPS</span>
+          </div>
+          <div className="mt-3 flex items-center justify-between text-[11px] text-slate-400 pt-2 border-t border-slate-800/70">
+            <span>Vision Pipeline</span>
+            <span className="font-mono font-semibold text-slate-200">4 Channels</span>
+          </div>
+        </div>
+
+        {/* 4 — Objects & Evidence */}
+        <div className="dashboard-card p-4 rounded-2xl bg-gradient-to-br from-slate-900 to-slate-950/90 border border-slate-800 shadow-lg">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+              Objects in Frame
+            </span>
+            <div className="p-1.5 rounded-lg bg-purple-500/10 border border-purple-500/25 text-purple-400">
+              <FileBarChart className="w-4 h-4" />
+            </div>
+          </div>
+          <div className="mt-2.5 flex items-baseline gap-2">
+            <span className="text-2xl font-black font-mono text-white tabular-nums">
+              {detectionCount}
+            </span>
+            <span className="text-xs font-mono text-slate-400">Detected</span>
+          </div>
+          <div className="mt-3 flex items-center justify-between text-[11px] text-slate-400 pt-2 border-t border-slate-800/70">
+            <span>Evidence Saved</span>
+            <span className="font-mono font-semibold text-purple-300">{visionEvidenceTotal}</span>
+          </div>
+        </div>
+      </div>
+
       {/* ── Live Camera Vision Stream ── */}
       <div className="relative overflow-hidden p-5 sm:p-6 rounded-2xl bg-slate-900/95 border border-slate-800 shadow-2xl dashboard-grid-bg animate-fade-up-1 space-y-5">
         {visionStatus?.camera_connected && (
           <div className="pointer-events-none absolute inset-y-0 w-1/3 bg-gradient-to-r from-transparent via-emerald-500/5 to-transparent animate-sweep-x" />
         )}
 
-        <div className="relative flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-4 border-b border-slate-800/90">
+        <div className="relative flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-800/90">
           <div className="flex items-center gap-3">
             <div className="p-2.5 rounded-xl bg-blue-500/10 border border-blue-500/25 text-blue-400">
               <Camera className="w-5 h-5" />
             </div>
             <div>
               <h2 className="text-sm sm:text-base font-bold text-white flex flex-wrap items-center gap-2">
-                <span>AI Safety Camera Stream</span>
-                <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-blue-500/10 text-blue-300 border border-blue-500/25">
-                  {visionStatus?.device_id === 'camera_1' ? 'CAM-01' : (visionStatus?.device_id || 'CAM-01')}
-                </span>
+                <span>4-Channel AI Safety Vision</span>
                 <span
                   className={`font-mono text-[10px] px-2.5 py-0.5 rounded-full border font-bold ${
                     visionStatus?.monitor_connected && visionStatus?.camera_connected
@@ -237,38 +381,17 @@ export const LiveMonitoringPage: React.FC<{ plantId: number }> = ({ plantId }) =
                 </span>
               </h2>
               <p className="text-[11px] text-slate-400 mt-0.5">
-                4-Channel AI Vision Safety Monitoring
+                Simultaneous Fire, PPE, Fall, and Forklift Proximity detection channels.
               </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono">
-            <span
-              className={`px-2.5 py-1 rounded-lg border font-bold ${
-                visionStatus?.camera_connected
-                  ? 'bg-emerald-950/60 text-emerald-400 border-emerald-700/60'
-                  : 'bg-slate-950 text-slate-400 border-slate-800'
-              }`}
-            >
-              {visionStatus?.camera_connected ? 'Camera Online' : 'Camera Offline'}
-            </span>
-            <span
-              className={`px-2.5 py-1 rounded-lg border font-bold flex items-center gap-1.5 ${
-                visionStatus?.alarm_active
-                  ? 'bg-rose-950/80 text-rose-400 border-rose-600/80 animate-pulse'
-                  : 'bg-slate-950 text-emerald-400 border-slate-800'
-              }`}
-            >
-              {visionStatus?.alarm_active ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
-              {visionStatus?.alarm_active ? 'Alarm Active' : 'Alarm Off'}
-            </span>
-            <span className="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 text-white font-bold">
-              {(visionStatus?.fps ?? 0).toFixed(1)} FPS
-            </span>
-            <span className="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 text-purple-300 font-bold">
-              {detectionCount} Objects
-            </span>
-          </div>
+          {lastVisionTs && (
+            <div className="text-[11px] font-mono text-slate-400 flex items-center gap-1.5 bg-slate-950/80 px-3 py-1.5 rounded-lg border border-slate-800 self-start sm:self-auto">
+              <Clock className="w-3.5 h-3.5 text-blue-400" />
+              <span>Synced {new Date(lastVisionTs).toLocaleTimeString()}</span>
+            </div>
+          )}
         </div>
 
         {/* 4 Vision Safety Channel Cards */}

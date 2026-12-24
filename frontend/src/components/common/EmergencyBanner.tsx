@@ -23,10 +23,10 @@ export const EmergencyBanner: React.FC<EmergencyBannerProps> = ({ criticalCount,
       </div>
 
       <Link
-        to="/app/overview"
+        to="/app/monitoring"
         className="inline-flex items-center gap-1.5 px-3 py-1 rounded bg-white text-rose-700 hover:bg-rose-50 font-bold text-xs uppercase tracking-wide transition-all shrink-0 ml-2"
       >
-        <span>View Live Overview</span>
+        <span>View Live Monitoring</span>
         <ArrowRight className="w-3.5 h-3.5" />
       </Link>
     </div>

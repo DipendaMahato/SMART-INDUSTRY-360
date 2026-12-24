@@ -157,8 +157,8 @@ export const WorkerPortalPage: React.FC = () => {
             {user?.full_name || 'Worker Alex Morgan'} • {isConnected ? 'ONLINE' : 'OFFLINE'}
           </div>
         </div>
-        <Link to="/app/overview" className="text-xs font-bold text-blue-400 hover:text-blue-300">
-          Command
+        <Link to="/app/monitoring" className="text-xs font-bold text-blue-400 hover:text-blue-300">
+          Monitoring
         </Link>
       </header>
 

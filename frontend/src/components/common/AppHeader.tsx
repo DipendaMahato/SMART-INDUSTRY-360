@@ -79,7 +79,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
     <header className="sticky top-0 z-30 h-16 w-full bg-slate-900/95 border-b border-slate-800 flex items-center justify-between px-4 sm:px-6 backdrop-blur-md">
       {/* Left: Plant Switcher & Brand quick link */}
       <div className="flex items-center gap-4">
-        <Link to="/app/overview" className="flex items-center gap-2 group">
+        <Link to="/app/monitoring" className="flex items-center gap-2 group">
           <div className="w-8 h-8 rounded bg-blue-600/20 border border-blue-500/40 flex items-center justify-center text-blue-400 group-hover:bg-blue-600/30 transition-all">
             <ShieldAlert className="w-4 h-4 text-blue-400" />
           </div>

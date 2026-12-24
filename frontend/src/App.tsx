@@ -16,7 +16,6 @@ import { HomePage } from './pages/public/HomePage';
 import { WorkerPortalPage } from './pages/worker/WorkerPortalPage';
 
 // Command Center Pages
-import { OverviewDashboardPage } from './pages/app/OverviewDashboardPage';
 import { LiveMonitoringPage } from './pages/app/LiveMonitoringPage';
 import { SensorsDashboardPage } from './pages/app/SensorsDashboardPage';
 
@@ -134,12 +133,12 @@ export const App: React.FC = () => {
 
             {/* Command Center Routes */}
             <Route path="/app" element={<AppLayout />}>
-              <Route index element={<Navigate to="/app/overview" replace />} />
-              <Route path="overview" element={<PlantRoute component={OverviewDashboardPage} />} />
+              <Route index element={<Navigate to="/app/monitoring" replace />} />
+              <Route path="overview" element={<Navigate to="/app/monitoring" replace />} />
               <Route path="monitoring" element={<PlantRoute component={LiveMonitoringPage} />} />
               <Route path="sensors" element={<PlantRoute component={SensorsDashboardPage} />} />
               <Route path="reports" element={<Navigate to="/app/monitoring" replace />} />
-              <Route path="*" element={<Navigate to="/app/overview" replace />} />
+              <Route path="*" element={<Navigate to="/app/monitoring" replace />} />
             </Route>
 
             {/* Fallback */}

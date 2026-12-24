@@ -55,7 +55,7 @@ export const Navbar: React.FC = () => {
           </Link>
 
           <Link
-            to="/app/overview"
+            to="/app/monitoring"
             className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold bg-blue-600 hover:bg-blue-500 text-white shadow-lg shadow-blue-600/20 transition-all"
           >
             <Cpu className="w-4 h-4" />
