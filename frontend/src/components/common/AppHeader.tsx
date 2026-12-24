@@ -19,10 +19,7 @@ interface AppHeaderProps {
   unackedCount?: number;
 }
 
-export const AppHeader: React.FC<AppHeaderProps> = ({
-  selectedPlantId,
-  onSelectPlant,
-}) => {
+export const AppHeader: React.FC<AppHeaderProps> = () => {
   const { user, role } = useAuth();
   const { isConnected } = useWebSocket();
   const navigate = useNavigate();
@@ -31,9 +28,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
   const [backendHandshakeOk, setBackendHandshakeOk] = useState(false);
   const [handshakeLatency, setHandshakeLatency] = useState<number | null>(null);
   const [checkingHandshake, setCheckingHandshake] = useState(false);
-  const [plants, setPlants] = useState<{ id: number; name: string }[]>([
-    { id: 1, name: 'Plant 1' },
-  ]);
+  const [plantLabel, setPlantLabel] = useState<string>('Smart Industry 360 (SI360-01)');
 
   const checkBackendHandshake = () => {
     setCheckingHandshake(true);
@@ -56,14 +51,11 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
     const unsubPlants = subscribeFirebase('plants', (payload: any) => {
       if (!payload) return;
       const rawList = Array.isArray(payload) ? payload : Object.values(payload);
-      const parsed = rawList
-        .filter((p: any) => p && p.id != null && p.name)
-        .map((p: any) => ({
-          id: Number(p.id),
-          name: p.code ? `${p.name} (${p.code})` : String(p.name),
-        }));
-      if (parsed.length > 0) {
-        setPlants(parsed);
+      const firstPlant = rawList.find((p: any) => p && p.id != null && p.name);
+      if (firstPlant) {
+        setPlantLabel(
+          firstPlant.code ? `${firstPlant.name} (${firstPlant.code})` : String(firstPlant.name)
+        );
       }
     });
     checkBackendHandshake();
@@ -88,20 +80,10 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
           </span>
         </Link>
 
-        {/* Plant Switcher */}
-        <div className="flex items-center gap-2 bg-slate-800/80 px-3 py-1.5 rounded-lg border border-slate-700/70 text-xs">
-          <Building2 className="w-3.5 h-3.5 text-slate-400" />
-          <select
-            value={selectedPlantId}
-            onChange={(e) => onSelectPlant(Number(e.target.value))}
-            className="bg-transparent text-slate-200 focus:outline-none cursor-pointer font-medium"
-          >
-            {plants.map((p) => (
-              <option key={p.id} value={p.id} className="bg-slate-900 text-slate-200">
-                {p.name}
-              </option>
-            ))}
-          </select>
+        {/* Single Active Facility (synced from RTDB) */}
+        <div className="hidden sm:flex items-center gap-2 bg-slate-800/80 px-3 py-1.5 rounded-lg border border-slate-700/70 text-xs">
+          <Building2 className="w-3.5 h-3.5 text-blue-400" />
+          <span className="text-slate-200 font-medium">{plantLabel}</span>
         </div>
       </div>
 
