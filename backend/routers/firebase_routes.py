@@ -71,6 +71,36 @@ def list_rtdb_events(plant_id: int = Query(default=1), limit: int = Query(defaul
     return items[:limit]
 
 
+@router.delete("/events")
+def clear_rtdb_events(plant_id: int | None = Query(default=None)):
+    if not is_firebase_enabled():
+        raise HTTPException(status_code=503, detail="Firebase integration is disabled")
+    if plant_id is None:
+        deleteData("events")
+        deleteData("event_images")
+        return {"status": "cleared"}
+    raw = readData("events") or {}
+    if isinstance(raw, dict):
+        for key, ev in raw.items():
+            if isinstance(ev, dict) and (ev.get("plant_id") is None or int(ev.get("plant_id")) == plant_id):
+                clean_id = safe_key(key)
+                deleteData(f"events/{clean_id}")
+                deleteData(f"event_images/{clean_id}")
+    return {"status": "cleared", "plant_id": plant_id}
+
+
+@router.delete("/events/{event_id}")
+def delete_rtdb_event(event_id: str):
+    if not is_firebase_enabled():
+        raise HTTPException(status_code=503, detail="Firebase integration is disabled")
+    clean_id = safe_key(event_id)
+    ok = deleteData(f"events/{clean_id}")
+    deleteData(f"event_images/{clean_id}")
+    if not ok:
+        raise HTTPException(status_code=502, detail="Failed to delete event in Firebase")
+    return {"status": "deleted", "id": clean_id}
+
+
 @router.get("/event-image/{event_id}")
 def get_rtdb_event_image(event_id: str):
     if not is_firebase_enabled():

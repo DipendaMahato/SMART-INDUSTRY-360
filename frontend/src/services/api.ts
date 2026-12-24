@@ -180,6 +180,10 @@ export const api = {
   getFirebaseSnapshot: () => request<any>('/firebase/snapshot'),
   getRtdbEventImage: (eventId: string) =>
     request<any>(`/firebase/event-image/${encodeURIComponent(eventId)}`),
+  deleteRtdbEvent: (eventId: string) =>
+    request<any>(`/firebase/events/${encodeURIComponent(eventId)}`, { method: 'DELETE' }),
+  clearRtdbEvents: (plantId = 1) =>
+    request<any>(`/firebase/events?plant_id=${plantId}`, { method: 'DELETE' }),
   getFirebaseSensors: (limit = 30) =>
     request<any>(`/firebase/sensors?limit=${limit}`),
   clearSensorHistory: () =>

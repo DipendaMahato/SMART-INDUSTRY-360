@@ -17,6 +17,7 @@ import {
   ShieldCheck,
   Gauge,
   FileBarChart,
+  Trash2,
 } from 'lucide-react';
 import { api } from '../../services/api';
 import { VisionStatus, RTDBEvent } from '../../types';
@@ -53,7 +54,41 @@ export const LiveMonitoringPage: React.FC<{ plantId: number }> = ({ plantId }) =
   const [refreshing, setRefreshing] = useState(false);
   const [snapshotPreview, setSnapshotPreview] = useState<{ title: string; imageUrl: string; capturedAt?: string } | null>(null);
   const [loadingSnapshotId, setLoadingSnapshotId] = useState<string | null>(null);
+  const [deletingEventId, setDeletingEventId] = useState<string | null>(null);
+  const [clearingEvents, setClearingEvents] = useState<boolean>(false);
+  const [confirmClearEvents, setConfirmClearEvents] = useState<boolean>(false);
   const hasRtdbSnapshotRef = useRef(false);
+
+  const handleDeleteEvent = async (eventId: string) => {
+    if (!eventId || deletingEventId) return;
+    setDeletingEventId(eventId);
+    try {
+      await api.deleteRtdbEvent(eventId);
+      setRtdbEvents((prev) => prev.filter((item) => item.id !== eventId));
+    } catch (err) {
+      console.error('Failed to delete safety event:', err);
+    } finally {
+      setDeletingEventId(null);
+    }
+  };
+
+  const handleClearAllEvents = async () => {
+    if (clearingEvents) return;
+    if (!confirmClearEvents) {
+      setConfirmClearEvents(true);
+      return;
+    }
+    setClearingEvents(true);
+    try {
+      await api.clearRtdbEvents(plantId);
+      setRtdbEvents([]);
+      setConfirmClearEvents(false);
+    } catch (err) {
+      console.error('Failed to clear safety events:', err);
+    } finally {
+      setClearingEvents(false);
+    }
+  };
 
   const openSnapshot = async (ev: RTDBEvent) => {
     try {
@@ -551,8 +586,43 @@ export const LiveMonitoringPage: React.FC<{ plantId: number }> = ({ plantId }) =
         {/* Recent Safety Events */}
         {rtdbEvents.length > 0 && (
           <div className="relative pt-2 space-y-2.5">
-            <div className="text-xs font-bold uppercase tracking-wider text-slate-400">
-              Recent Safety Events ({rtdbEvents.length})
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                Recent Safety Events ({rtdbEvents.length})
+              </div>
+              <div className="flex items-center gap-2">
+                {confirmClearEvents ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={handleClearAllEvents}
+                      disabled={clearingEvents}
+                      className="inline-flex items-center gap-1 rounded-lg bg-rose-600 hover:bg-rose-500 px-2.5 py-1 text-[11px] font-semibold text-white transition disabled:opacity-50 cursor-pointer"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                      <span>{clearingEvents ? 'Clearing...' : 'Confirm Clear All'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmClearEvents(false)}
+                      disabled={clearingEvents}
+                      className="rounded-lg bg-slate-800 hover:bg-slate-700 px-2.5 py-1 text-[11px] font-semibold text-slate-300 transition cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleClearAllEvents}
+                    disabled={clearingEvents}
+                    className="inline-flex items-center gap-1 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 px-2.5 py-1 text-[11px] font-semibold text-rose-300 transition disabled:opacity-40 cursor-pointer"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                    <span>Clear Events</span>
+                  </button>
+                )}
+              </div>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
               {rtdbEvents.map((ev) => (
@@ -580,10 +650,19 @@ export const LiveMonitoringPage: React.FC<{ plantId: number }> = ({ plantId }) =
                       onClick={() => openSnapshot(ev)}
                       disabled={loadingSnapshotId === ev.id}
                       title="View Snapshot"
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-900 hover:bg-blue-600/20 border border-slate-700 hover:border-blue-500/40 text-blue-300 text-[10px] font-semibold transition-colors disabled:opacity-50"
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-900 hover:bg-blue-600/20 border border-slate-700 hover:border-blue-500/40 text-blue-300 text-[10px] font-semibold transition-colors disabled:opacity-50 cursor-pointer"
                     >
                       <ImageIcon className="w-3 h-3" />
                       <span>{loadingSnapshotId === ev.id ? '...' : 'Snapshot'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteEvent(ev.id)}
+                      disabled={deletingEventId === ev.id}
+                      title="Delete Event"
+                      className="inline-flex items-center justify-center p-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-300 transition-colors disabled:opacity-50 cursor-pointer"
+                    >
+                      <Trash2 className="w-3 h-3" />
                     </button>
                     <span
                       className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
