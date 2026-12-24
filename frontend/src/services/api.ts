@@ -1,4 +1,7 @@
-const API_BASE = '/api/v1';
+const rawApiBase = (import.meta.env.VITE_API_URL as string | undefined)?.trim();
+const API_BASE = rawApiBase
+  ? `${rawApiBase.replace(/\/+$/, '')}/api/v1`
+  : '/api/v1';
 
 function getAuthHeader(): Record<string, string> {
   const token = localStorage.getItem('token');

@@ -25,9 +25,20 @@ export const WebSocketProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   useEffect(() => {
     let reconnectTimeout: any;
 
+    const configuredWsUrl = (import.meta.env.VITE_WS_URL as string | undefined)?.trim();
+    const isLocalHost =
+      window.location.hostname === 'localhost' ||
+      window.location.hostname === '127.0.0.1';
+
+    // On hosted static deployments (e.g. Vercel) without VITE_WS_URL, skip WS loop
+    // because live updates stream directly from Firebase RTDB.
+    if (import.meta.env.PROD && !configuredWsUrl && !isLocalHost) {
+      return;
+    }
+
     const connect = () => {
       const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const wsUrl = `${protocol}//${window.location.host}/ws/live`;
+      const wsUrl = configuredWsUrl || `${protocol}//${window.location.host}/ws/live`;
       const ws = new WebSocket(wsUrl);
       socketRef.current = ws;
 
