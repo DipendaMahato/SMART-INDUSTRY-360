@@ -6,10 +6,10 @@ import {
   CheckCircle2,
   Cpu,
   Flame,
-  Gauge,
   RefreshCw,
   Ruler,
   Thermometer,
+  Trash2,
   Wifi,
   WifiOff,
   Wind,
@@ -95,8 +95,16 @@ function formatEpochDateTime(ms?: number | null): string {
 function formatDistance(cm?: number): string {
   if (typeof cm !== 'number' || Number.isNaN(cm)) return '—';
   if (cm < 0) return 'Out of Range';
-  return `${cm} cm`;
+  return `${cm.toFixed(1)} cm`;
 }
+
+const tooltipStyle = {
+  backgroundColor: '#0f172a',
+  borderColor: '#334155',
+  borderRadius: '0.75rem',
+  fontSize: '12px',
+  color: '#e2e8f0',
+};
 
 export const SensorsDashboardPage: React.FC = () => {
   const [live, setLive] = useState<SensorSnapshot | null>(null);
@@ -104,17 +112,19 @@ export const SensorsDashboardPage: React.FC = () => {
   const [rtdbConnected, setRtdbConnected] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
+  const [deleting, setDeleting] = useState<boolean>(false);
+  const [confirmClear, setConfirmClear] = useState<boolean>(false);
   const [lastSyncAt, setLastSyncAt] = useState<number | null>(null);
 
-  const fetchFallback = async () => {
+  const fetchFallback = async (force = false) => {
     setRefreshing(true);
     try {
       const res = await api.getFirebaseSensors(30);
       if (res?.live) {
-        setLive((prev) => prev ?? res.live);
+        setLive((prev) => (force ? res.live : prev ?? res.live));
       }
-      if (Array.isArray(res?.history) && res.history.length > 0) {
-        setHistory((prev) => (prev.length > 0 ? prev : res.history));
+      if (Array.isArray(res?.history)) {
+        setHistory((prev) => (force || prev.length === 0 ? res.history : prev));
       }
       setLastSyncAt(Date.now());
     } catch {
@@ -155,6 +165,37 @@ export const SensorsDashboardPage: React.FC = () => {
     };
   }, []);
 
+  const handleDeleteEntry = async (id?: string) => {
+    if (!id || deleting) return;
+    setDeleting(true);
+    try {
+      await api.deleteSensorHistoryEntry(id);
+      setHistory((prev) => prev.filter((item) => item.id !== id));
+    } catch (err) {
+      console.error('Failed to delete sensor history entry:', err);
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const handleClearHistory = async () => {
+    if (deleting) return;
+    if (!confirmClear) {
+      setConfirmClear(true);
+      return;
+    }
+    setDeleting(true);
+    try {
+      await api.clearSensorHistory();
+      setHistory([]);
+      setConfirmClear(false);
+    } catch (err) {
+      console.error('Failed to clear sensor history:', err);
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   const chartData = useMemo(() => {
     return history.map((entry, idx) => {
       const ts = entry.timestamp ?? entry.device?.last_seen;
@@ -163,20 +204,28 @@ export const SensorsDashboardPage: React.FC = () => {
       return {
         label: ts ? formatEpochTime(ts) : `#${idx + 1}`,
         smoke: typeof entry.smoke?.value === 'number' ? entry.smoke.value : null,
-        distance: typeof dist === 'number' && dist >= 0 ? dist : null,
+        distance: typeof dist === 'number' && dist >= 0 ? Number(dist.toFixed(1)) : null,
         temp:
           dhtValid && typeof entry.dht?.temperature_c === 'number'
-            ? entry.dht.temperature_c
+            ? Number(entry.dht.temperature_c.toFixed(1))
             : null,
         humidity:
           dhtValid && typeof entry.dht?.humidity_percent === 'number'
-            ? entry.dht.humidity_percent
+            ? Number(entry.dht.humidity_percent.toFixed(1))
             : null,
       };
     });
   }, [history]);
 
-  const recentRows = useMemo(() => {
+  const hasValidSmoke = useMemo(() => chartData.some((d) => d.smoke !== null), [chartData]);
+  const hasValidDht = useMemo(
+    () => chartData.some((d) => d.temp !== null || d.humidity !== null),
+    [chartData]
+  );
+  const hasValidDistance = useMemo(() => chartData.some((d) => d.distance !== null), [chartData]);
+
+  // Show only the latest single history entry
+  const latestHistoryRows = useMemo(() => {
     return [...history].reverse().slice(0, 1);
   }, [history]);
 
@@ -198,64 +247,66 @@ export const SensorsDashboardPage: React.FC = () => {
   const buzzer2 = live?.buzzers?.buzzer2 ?? false;
 
   return (
-    <div className="space-y-6 pb-8">
+    <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto">
       {/* Header */}
-      <div className="dashboard-card relative overflow-hidden p-5 sm:p-6 animate-fade-up">
+      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-slate-900 via-slate-900/95 to-cyan-950/35 border border-slate-800/80 p-5 sm:p-6 shadow-xl animate-fade-up">
         <div className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-transparent via-cyan-400/70 to-transparent animate-sweep-x" />
         <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-          <div>
-            <div className="flex flex-wrap items-center gap-2.5">
-              <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-cyan-500/15 border border-cyan-500/30 text-cyan-300">
-                <Cpu className="h-5 w-5" />
-              </span>
-              <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-white">
-                Sensor Dashboard
-              </h1>
-              <span
-                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold tracking-wider uppercase border ${
-                  rtdbConnected
-                    ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
-                    : 'bg-amber-500/15 text-amber-300 border-amber-500/30'
-                }`}
-              >
+          <div className="flex items-center gap-3.5">
+            <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 shadow-lg">
+              <Cpu className="h-5 w-5" />
+            </span>
+            <div>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h1 className="text-xl sm:text-2xl font-black tracking-tight text-white">
+                  Sensor Dashboard
+                </h1>
                 <span
-                  className={`h-1.5 w-1.5 rounded-full ${
-                    rtdbConnected ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'
-                  }`}
-                />
-                {rtdbConnected ? 'LIVE' : 'SYNCING'}
-              </span>
-              {live && (
-                <span
-                  className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold border ${
-                    isSimulated
-                      ? 'bg-purple-500/15 text-purple-300 border-purple-500/30'
-                      : 'bg-blue-500/15 text-blue-300 border-blue-500/30'
+                  className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10px] font-mono font-bold uppercase border ${
+                    rtdbConnected
+                      ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                      : 'bg-amber-500/15 text-amber-300 border-amber-500/30'
                   }`}
                 >
-                  {isSimulated ? 'Simulated' : 'Hardware'}
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      rtdbConnected ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'
+                    }`}
+                  />
+                  {rtdbConnected ? 'LIVE' : 'SYNCING'}
                 </span>
-              )}
+                {live && (
+                  <span
+                    className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[10px] font-mono font-bold uppercase border ${
+                      isSimulated
+                        ? 'bg-purple-500/15 text-purple-300 border-purple-500/30'
+                        : 'bg-blue-500/15 text-blue-300 border-blue-500/30'
+                    }`}
+                  >
+                    {isSimulated ? 'Simulated' : 'Hardware'}
+                  </span>
+                )}
+              </div>
+              <p className="mt-1 text-xs sm:text-sm text-slate-400">
+                Real-time industrial IoT sensor telemetry synchronized from Firebase RTDB.
+              </p>
             </div>
-            <p className="mt-1.5 text-sm text-slate-400">
-              Real-time industrial IoT sensor telemetry synchronized from Firebase RTDB.
-            </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="rounded-xl bg-slate-900/80 border border-slate-800 px-3.5 py-2 text-xs">
-              <div className="text-slate-400">Last Seen</div>
-              <div className="font-semibold text-slate-200 tabular-nums">
+          <div className="flex flex-wrap items-center gap-2.5 self-start md:self-auto">
+            <div className="rounded-xl bg-slate-950/80 border border-slate-800 px-3.5 py-2 text-xs">
+              <div className="text-[10px] uppercase tracking-wider text-slate-400">Last Seen</div>
+              <div className="font-mono font-semibold text-slate-200 tabular-nums">
                 {formatEpochDateTime(live?.device?.last_seen ?? lastSyncAt)}
               </div>
             </div>
             <button
               type="button"
-              onClick={fetchFallback}
+              onClick={() => fetchFallback(true)}
               disabled={refreshing}
-              className="inline-flex items-center gap-2 rounded-xl bg-slate-800/90 hover:bg-slate-700/90 border border-slate-700 px-3.5 py-2 text-xs font-semibold text-slate-100 transition disabled:opacity-60 cursor-pointer"
+              className="inline-flex items-center gap-2 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-slate-700 hover:border-cyan-500/40 px-3.5 py-2.5 text-xs font-semibold text-slate-100 transition disabled:opacity-60 cursor-pointer"
             >
-              <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+              <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin text-cyan-400' : ''}`} />
               Refresh
             </button>
           </div>
@@ -266,19 +317,21 @@ export const SensorsDashboardPage: React.FC = () => {
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {/* Card 1: System Controller */}
         <div
-          className={`dashboard-card p-5 animate-fade-up-1 ${
-            systemAlert ? 'hazard-glow-red border-red-500/40' : 'border-slate-800'
+          className={`dashboard-card flex flex-col justify-between p-5 rounded-2xl border shadow-lg animate-fade-up ${
+            systemAlert
+              ? 'bg-gradient-to-br from-rose-950/60 via-slate-900 to-slate-900 border-rose-500/50 hazard-glow-red'
+              : 'bg-gradient-to-br from-slate-900 to-slate-950/90 border-slate-800'
           }`}
         >
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
               System Controller
             </span>
             <span
               className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold border ${
                 deviceOnline
                   ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
-                  : 'bg-slate-700/50 text-slate-300 border-slate-600'
+                  : 'bg-slate-800 text-slate-300 border-slate-700'
               }`}
             >
               {deviceOnline ? <Wifi className="h-3 w-3" /> : <WifiOff className="h-3 w-3" />}
@@ -286,12 +339,12 @@ export const SensorsDashboardPage: React.FC = () => {
             </span>
           </div>
 
-          <div className="mt-3 flex items-baseline justify-between">
-            <div className="text-2xl font-bold text-white tracking-tight">
+          <div className="mt-3 flex items-center justify-between">
+            <div className="text-2xl font-black font-mono text-white tracking-tight">
               {loading && !live ? 'Loading...' : systemStatus}
             </div>
             {systemAlert ? (
-              <AlertTriangle className="h-6 w-6 text-red-400 animate-pulse" />
+              <AlertTriangle className="h-6 w-6 text-rose-400 animate-pulse" />
             ) : (
               <CheckCircle2 className="h-6 w-6 text-emerald-400" />
             )}
@@ -299,11 +352,7 @@ export const SensorsDashboardPage: React.FC = () => {
 
           <div className="mt-4 flex items-center justify-between border-t border-slate-800/80 pt-3 text-xs">
             <span className="text-slate-400">System Alert</span>
-            <span
-              className={`font-semibold ${
-                systemAlert ? 'text-red-400' : 'text-emerald-400'
-              }`}
-            >
+            <span className={`font-semibold ${systemAlert ? 'text-rose-400' : 'text-emerald-400'}`}>
               {systemAlert ? 'ACTIVE ALERT' : 'CLEAR'}
             </span>
           </div>
@@ -311,18 +360,20 @@ export const SensorsDashboardPage: React.FC = () => {
 
         {/* Card 2: Smoke & Gas */}
         <div
-          className={`dashboard-card p-5 animate-fade-up-2 ${
-            smokeDetected ? 'hazard-glow-red border-red-500/40' : 'border-slate-800'
+          className={`dashboard-card flex flex-col justify-between p-5 rounded-2xl border shadow-lg animate-fade-up-1 ${
+            smokeDetected
+              ? 'bg-gradient-to-br from-rose-950/60 via-slate-900 to-slate-900 border-rose-500/50 hazard-glow-red'
+              : 'bg-gradient-to-br from-slate-900 to-slate-950/90 border-slate-800'
           }`}
         >
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
               Smoke &amp; Gas
             </span>
             <span
               className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold border ${
                 smokeDetected
-                  ? 'bg-red-500/15 text-red-300 border-red-500/30'
+                  ? 'bg-rose-500/15 text-rose-300 border-rose-500/30'
                   : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
               }`}
             >
@@ -332,28 +383,30 @@ export const SensorsDashboardPage: React.FC = () => {
           </div>
 
           <div className="mt-3 flex items-baseline gap-2">
-            <span className="text-3xl font-bold text-white tabular-nums">
+            <span className="text-3xl font-black font-mono text-white tabular-nums">
               {live ? smokeValue : '—'}
             </span>
-            <span className="text-xs font-medium text-slate-400">ADC</span>
+            <span className="text-xs font-mono font-semibold text-amber-400">ADC</span>
           </div>
 
           <div className="mt-4 flex items-center justify-between border-t border-slate-800/80 pt-3 text-xs">
-            <span className="text-slate-400">Air Quality State</span>
-            <span className={smokeDetected ? 'font-semibold text-red-400' : 'text-slate-300'}>
-              {smokeDetected ? 'Smoke Threshold Exceeded' : 'Clean Air'}
+            <span className="text-slate-400">Air Quality</span>
+            <span className={smokeDetected ? 'font-semibold text-rose-400' : 'text-slate-300'}>
+              {smokeDetected ? 'Threshold Exceeded' : 'Clean Air'}
             </span>
           </div>
         </div>
 
         {/* Card 3: DHT Temp & Humidity */}
         <div
-          className={`dashboard-card p-5 animate-fade-up-3 ${
-            highTemp ? 'hazard-glow-red border-red-500/40' : 'border-slate-800'
+          className={`dashboard-card flex flex-col justify-between p-5 rounded-2xl border shadow-lg animate-fade-up-2 ${
+            highTemp
+              ? 'bg-gradient-to-br from-rose-950/60 via-slate-900 to-slate-900 border-rose-500/50 hazard-glow-red'
+              : 'bg-gradient-to-br from-slate-900 to-slate-950/90 border-slate-800'
           }`}
         >
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
               DHT Temp &amp; Humidity
             </span>
             <span
@@ -361,7 +414,7 @@ export const SensorsDashboardPage: React.FC = () => {
                 !dhtValid
                   ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
                   : highTemp
-                  ? 'bg-red-500/15 text-red-300 border-red-500/30'
+                  ? 'bg-rose-500/15 text-rose-300 border-rose-500/30'
                   : 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30'
               }`}
             >
@@ -373,59 +426,59 @@ export const SensorsDashboardPage: React.FC = () => {
           <div className="mt-3 grid grid-cols-2 gap-3">
             <div>
               <div className="text-[11px] text-slate-400">Temperature</div>
-              <div className="text-2xl font-bold text-white tabular-nums">
-                {dhtValid && typeof tempC === 'number' ? `${tempC.toFixed(1)} °C` : '-- °C'}
+              <div className="text-2xl font-black font-mono text-white tabular-nums">
+                {dhtValid && typeof tempC === 'number' ? `${tempC.toFixed(1)}°C` : '-- °C'}
               </div>
             </div>
             <div>
               <div className="text-[11px] text-slate-400">Humidity</div>
-              <div className="text-2xl font-bold text-cyan-300 tabular-nums">
+              <div className="text-2xl font-black font-mono text-cyan-300 tabular-nums">
                 {dhtValid && typeof humidityPct === 'number'
-                  ? `${humidityPct.toFixed(1)} %`
+                  ? `${humidityPct.toFixed(1)}%`
                   : '-- %'}
               </div>
             </div>
           </div>
 
           <div className="mt-4 flex items-center justify-between border-t border-slate-800/80 pt-3 text-xs">
-            <span className="text-slate-400">Thermal Alert</span>
-            <span className={highTemp ? 'font-semibold text-red-400' : 'text-slate-300'}>
+            <span className="text-slate-400">Thermal Status</span>
+            <span className={highTemp ? 'font-semibold text-rose-400' : 'text-slate-300'}>
               {highTemp ? 'High Temperature' : 'Within Limits'}
             </span>
           </div>
         </div>
 
-        {/* Card 4: Distance, Motion & Buzzers */}
+        {/* Card 4: Proximity, Motion & Buzzers */}
         <div
-          className={`dashboard-card p-5 animate-fade-up-4 ${
+          className={`dashboard-card flex flex-col justify-between p-5 rounded-2xl border shadow-lg animate-fade-up-3 ${
             obstacleDetected || buzzer1 || buzzer2
-              ? 'border-amber-500/40'
-              : 'border-slate-800'
+              ? 'bg-gradient-to-br from-amber-950/40 via-slate-900 to-slate-900 border-amber-500/40'
+              : 'bg-gradient-to-br from-slate-900 to-slate-950/90 border-slate-800'
           }`}
         >
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-              Proximity, Motion &amp; Buzzers
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+              Ultrasonic, PIR &amp; Buzzers
             </span>
-            <Ruler className="h-4 w-4 text-blue-400" />
-          </div>
-
-          <div className="mt-3 flex items-baseline justify-between">
-            <div>
-              <div className="text-[11px] text-slate-400">Ultrasonic Distance</div>
-              <div className="text-2xl font-bold text-white tabular-nums">
-                {formatDistance(distanceCm)}
-              </div>
-            </div>
             <span
               className={`rounded-full px-2 py-0.5 text-[11px] font-semibold border ${
                 obstacleDetected
-                  ? 'bg-red-500/15 text-red-300 border-red-500/30'
+                  ? 'bg-rose-500/15 text-rose-300 border-rose-500/30'
                   : 'bg-slate-800 text-slate-300 border-slate-700'
               }`}
             >
               {obstacleDetected ? 'Obstacle' : 'Clear'}
             </span>
+          </div>
+
+          <div className="mt-3 flex items-baseline justify-between">
+            <div>
+              <div className="text-[11px] text-slate-400">Distance</div>
+              <div className="text-2xl font-black font-mono text-white tabular-nums">
+                {formatDistance(distanceCm)}
+              </div>
+            </div>
+            <Ruler className="h-5 w-5 text-cyan-400" />
           </div>
 
           <div className="mt-4 flex flex-wrap items-center gap-1.5 border-t border-slate-800/80 pt-3 text-[11px]">
@@ -453,7 +506,7 @@ export const SensorsDashboardPage: React.FC = () => {
             <span
               className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium border ${
                 buzzer1 || buzzer2
-                  ? 'bg-red-500/15 text-red-300 border-red-500/30'
+                  ? 'bg-rose-500/15 text-rose-300 border-rose-500/30'
                   : 'bg-slate-900 text-slate-400 border-slate-800'
               }`}
             >
@@ -464,128 +517,253 @@ export const SensorsDashboardPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Real-Time Sensor Trends Chart */}
-      <div className="dashboard-card p-5 sm:p-6">
-        <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <div>
+      {/* 3 Dedicated Per-Sensor Telemetry Graphs */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+        {/* Graph 1: Smoke & Gas ADC */}
+        <div className="dashboard-card p-5 rounded-2xl border border-slate-800 bg-slate-900/95 shadow-xl">
+          <div className="mb-3 flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <Gauge className="h-4 w-4 text-cyan-400" />
-              <h2 className="text-base font-semibold text-white">
-                Sensor Telemetry Trends
-              </h2>
+              <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-400">
+                <Flame className="h-4 w-4" />
+              </span>
+              <div>
+                <h3 className="text-sm font-bold text-white">Smoke &amp; Gas Trend</h3>
+                <p className="text-[11px] text-slate-400">ADC Level (0 – 4095)</p>
+              </div>
             </div>
-            <p className="text-xs text-slate-400">
-              Recent {chartData.length} readings from Firebase RTDB sensor history.
-            </p>
+            <span className="font-mono text-xs font-bold text-amber-300">
+              {live ? `${smokeValue} ADC` : '—'}
+            </span>
           </div>
-          <div className="flex flex-wrap items-center gap-3 text-xs text-slate-300">
-            <span className="inline-flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-full bg-amber-400" /> Smoke ADC
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-full bg-cyan-400" /> Distance (cm)
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-full bg-rose-400" /> Temp (°C)
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-full bg-emerald-400" /> Humidity (%)
-            </span>
+
+          <div className="h-56 w-full">
+            {!hasValidSmoke ? (
+              <div className="flex h-full items-center justify-center rounded-xl border border-dashed border-slate-800 text-xs text-slate-400">
+                No smoke telemetry recorded yet.
+              </div>
+            ) : (
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={chartData} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
+                  <defs>
+                    <linearGradient id="smokeGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#f59e0b" stopOpacity={0.35} />
+                      <stop offset="95%" stopColor="#f59e0b" stopOpacity={0} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+                  <XAxis
+                    dataKey="label"
+                    stroke="#64748b"
+                    tick={{ fill: '#94a3b8', fontSize: 10 }}
+                    minTickGap={22}
+                  />
+                  <YAxis stroke="#64748b" tick={{ fill: '#94a3b8', fontSize: 10 }} />
+                  <Tooltip contentStyle={tooltipStyle} />
+                  <Area
+                    type="monotone"
+                    dataKey="smoke"
+                    name="Smoke ADC"
+                    stroke="#f59e0b"
+                    fill="url(#smokeGrad)"
+                    strokeWidth={2}
+                    dot={{ r: 2, fill: '#f59e0b' }}
+                    connectNulls={false}
+                  />
+                </AreaChart>
+              </ResponsiveContainer>
+            )}
           </div>
         </div>
 
-        <div className="h-72 w-full">
-          {chartData.length === 0 ? (
-            <div className="flex h-full items-center justify-center rounded-xl border border-dashed border-slate-800 text-sm text-slate-400">
-              Waiting for sensor history entries...
+        {/* Graph 2: DHT Temperature & Humidity */}
+        <div className="dashboard-card p-5 rounded-2xl border border-slate-800 bg-slate-900/95 shadow-xl">
+          <div className="mb-3 flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-rose-500/15 border border-rose-500/30 text-rose-400">
+                <Thermometer className="h-4 w-4" />
+              </span>
+              <div>
+                <h3 className="text-sm font-bold text-white">Temperature &amp; Humidity</h3>
+                <p className="text-[11px] text-slate-400">DHT Sensor (°C / %)</p>
+              </div>
             </div>
-          ) : (
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={chartData} margin={{ top: 10, right: 16, left: -10, bottom: 0 }}>
-                <defs>
-                  <linearGradient id="smokeGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#f59e0b" stopOpacity={0.3} />
-                    <stop offset="95%" stopColor="#f59e0b" stopOpacity={0} />
-                  </linearGradient>
-                  <linearGradient id="distGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#22d3ee" stopOpacity={0.3} />
-                    <stop offset="95%" stopColor="#22d3ee" stopOpacity={0} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                <XAxis
-                  dataKey="label"
-                  stroke="#64748b"
-                  tick={{ fill: '#94a3b8', fontSize: 11 }}
-                  minTickGap={24}
-                />
-                <YAxis stroke="#64748b" tick={{ fill: '#94a3b8', fontSize: 11 }} />
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: '#0f172a',
-                    borderColor: '#334155',
-                    borderRadius: '0.75rem',
-                    fontSize: '12px',
-                    color: '#e2e8f0',
-                  }}
-                />
-                <Area
-                  type="monotone"
-                  dataKey="smoke"
-                  name="Smoke ADC"
-                  stroke="#f59e0b"
-                  fill="url(#smokeGrad)"
-                  strokeWidth={2}
-                  connectNulls={false}
-                />
-                <Area
-                  type="monotone"
-                  dataKey="distance"
-                  name="Distance (cm)"
-                  stroke="#22d3ee"
-                  fill="url(#distGrad)"
-                  strokeWidth={2}
-                  connectNulls={false}
-                />
-                <Area
-                  type="monotone"
-                  dataKey="temp"
-                  name="Temp (°C)"
-                  stroke="#fb7185"
-                  fill="transparent"
-                  strokeWidth={2}
-                  connectNulls={false}
-                />
-                <Area
-                  type="monotone"
-                  dataKey="humidity"
-                  name="Humidity (%)"
-                  stroke="#34d399"
-                  fill="transparent"
-                  strokeWidth={2}
-                  connectNulls={false}
-                />
-              </AreaChart>
-            </ResponsiveContainer>
-          )}
+            <div className="flex items-center gap-2 text-[10px] text-slate-300">
+              <span className="inline-flex items-center gap-1">
+                <span className="h-2 w-2 rounded-full bg-rose-400" /> °C
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="h-2 w-2 rounded-full bg-emerald-400" /> %
+              </span>
+            </div>
+          </div>
+
+          <div className="h-56 w-full">
+            {!hasValidDht ? (
+              <div className="flex h-full flex-col items-center justify-center rounded-xl border border-dashed border-slate-800 px-4 text-center text-xs text-slate-400">
+                <span>Waiting for valid DHT sensor readings.</span>
+                <span className="mt-1 text-[11px] text-slate-500">
+                  Recent readings marked DHT signal invalid.
+                </span>
+              </div>
+            ) : (
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={chartData} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
+                  <defs>
+                    <linearGradient id="tempGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#fb7185" stopOpacity={0.3} />
+                      <stop offset="95%" stopColor="#fb7185" stopOpacity={0} />
+                    </linearGradient>
+                    <linearGradient id="humGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#34d399" stopOpacity={0.25} />
+                      <stop offset="95%" stopColor="#34d399" stopOpacity={0} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+                  <XAxis
+                    dataKey="label"
+                    stroke="#64748b"
+                    tick={{ fill: '#94a3b8', fontSize: 10 }}
+                    minTickGap={22}
+                  />
+                  <YAxis stroke="#64748b" tick={{ fill: '#94a3b8', fontSize: 10 }} />
+                  <Tooltip contentStyle={tooltipStyle} />
+                  <Area
+                    type="monotone"
+                    dataKey="temp"
+                    name="Temp (°C)"
+                    stroke="#fb7185"
+                    fill="url(#tempGrad)"
+                    strokeWidth={2}
+                    dot={{ r: 2, fill: '#fb7185' }}
+                    connectNulls={false}
+                  />
+                  <Area
+                    type="monotone"
+                    dataKey="humidity"
+                    name="Humidity (%)"
+                    stroke="#34d399"
+                    fill="url(#humGrad)"
+                    strokeWidth={2}
+                    dot={{ r: 2, fill: '#34d399' }}
+                    connectNulls={false}
+                  />
+                </AreaChart>
+              </ResponsiveContainer>
+            )}
+          </div>
+        </div>
+
+        {/* Graph 3: Ultrasonic Distance */}
+        <div className="dashboard-card p-5 rounded-2xl border border-slate-800 bg-slate-900/95 shadow-xl">
+          <div className="mb-3 flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-cyan-500/15 border border-cyan-500/30 text-cyan-400">
+                <Ruler className="h-4 w-4" />
+              </span>
+              <div>
+                <h3 className="text-sm font-bold text-white">Ultrasonic Distance</h3>
+                <p className="text-[11px] text-slate-400">Proximity Range (cm)</p>
+              </div>
+            </div>
+            <span className="font-mono text-xs font-bold text-cyan-300">
+              {formatDistance(distanceCm)}
+            </span>
+          </div>
+
+          <div className="h-56 w-full">
+            {!hasValidDistance ? (
+              <div className="flex h-full flex-col items-center justify-center rounded-xl border border-dashed border-slate-800 px-4 text-center text-xs text-slate-400">
+                <span>No in-range distance readings yet.</span>
+                <span className="mt-1 text-[11px] text-slate-500">
+                  Out-of-range (-1) samples are excluded from scale.
+                </span>
+              </div>
+            ) : (
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={chartData} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
+                  <defs>
+                    <linearGradient id="distGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#22d3ee" stopOpacity={0.35} />
+                      <stop offset="95%" stopColor="#22d3ee" stopOpacity={0} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+                  <XAxis
+                    dataKey="label"
+                    stroke="#64748b"
+                    tick={{ fill: '#94a3b8', fontSize: 10 }}
+                    minTickGap={22}
+                  />
+                  <YAxis stroke="#64748b" tick={{ fill: '#94a3b8', fontSize: 10 }} />
+                  <Tooltip contentStyle={tooltipStyle} />
+                  <Area
+                    type="monotone"
+                    dataKey="distance"
+                    name="Distance (cm)"
+                    stroke="#22d3ee"
+                    fill="url(#distGrad)"
+                    strokeWidth={2}
+                    dot={{ r: 2, fill: '#22d3ee' }}
+                    connectNulls={false}
+                  />
+                </AreaChart>
+              </ResponsiveContainer>
+            )}
+          </div>
         </div>
       </div>
 
-      {/* Recent Sensor History Table */}
-      <div className="dashboard-card overflow-hidden">
-        <div className="flex items-center justify-between border-b border-slate-800 px-5 py-4">
-          <div className="flex items-center gap-2">
+      {/* Recent Sensor History (Latest 1 Entry + Delete Controls) */}
+      <div className="dashboard-card overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/95 shadow-xl">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 px-5 py-4">
+          <div className="flex items-center gap-2.5">
             <Wind className="h-4 w-4 text-emerald-400" />
-            <h2 className="text-base font-semibold text-white">Recent Sensor History</h2>
+            <div>
+              <h2 className="text-base font-semibold text-white">Recent Sensor History</h2>
+              <p className="text-[11px] text-slate-400">
+                Showing only the latest recorded entry ({history.length} total in history).
+              </p>
+            </div>
           </div>
-          <span className="text-xs text-slate-400">
-            Latest recorded reading
-          </span>
+
+          <div className="flex items-center gap-2">
+            {confirmClear ? (
+              <>
+                <button
+                  type="button"
+                  onClick={handleClearHistory}
+                  disabled={deleting}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 px-3 py-1.5 text-xs font-semibold text-white transition disabled:opacity-50 cursor-pointer"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  {deleting ? 'Clearing...' : 'Confirm Clear All'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmClear(false)}
+                  disabled={deleting}
+                  className="rounded-xl bg-slate-800 hover:bg-slate-700 px-3 py-1.5 text-xs font-semibold text-slate-300 transition cursor-pointer"
+                >
+                  Cancel
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={handleClearHistory}
+                disabled={history.length === 0 || deleting}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 px-3 py-1.5 text-xs font-semibold text-rose-300 transition disabled:opacity-40 cursor-pointer"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Clear History
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="bg-slate-900/80 text-[11px] uppercase tracking-wider text-slate-400">
+            <thead className="bg-slate-950/70 text-[11px] uppercase tracking-wider text-slate-400">
               <tr>
                 <th className="px-4 py-3 font-semibold">Timestamp</th>
                 <th className="px-4 py-3 font-semibold">Status</th>
@@ -595,17 +773,18 @@ export const SensorsDashboardPage: React.FC = () => {
                 <th className="px-4 py-3 font-semibold">PIR Motion</th>
                 <th className="px-4 py-3 font-semibold">Buzzers</th>
                 <th className="px-4 py-3 font-semibold">Source</th>
+                <th className="px-4 py-3 font-semibold text-right">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/70">
-              {recentRows.length === 0 ? (
+              {latestHistoryRows.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="px-4 py-8 text-center text-slate-400">
-                    No sensor history entries available yet.
+                  <td colSpan={9} className="px-4 py-8 text-center text-slate-400">
+                    No sensor history entries available.
                   </td>
                 </tr>
               ) : (
-                recentRows.map((row, index) => {
+                latestHistoryRows.map((row, index) => {
                   const rowTs = row.timestamp ?? row.device?.last_seen;
                   const rowDhtValid = row.dht?.valid !== false;
                   const rowAlert = row.system_alert ?? false;
@@ -627,7 +806,7 @@ export const SensorsDashboardPage: React.FC = () => {
                         <span
                           className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold border ${
                             rowAlert
-                              ? 'bg-red-500/15 text-red-300 border-red-500/30'
+                              ? 'bg-rose-500/15 text-rose-300 border-rose-500/30'
                               : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
                           }`}
                         >
@@ -635,11 +814,11 @@ export const SensorsDashboardPage: React.FC = () => {
                         </span>
                       </td>
                       <td className="px-4 py-3 tabular-nums whitespace-nowrap">
-                        <span className={rowSmokeDet ? 'font-semibold text-red-400' : 'text-slate-200'}>
+                        <span className={rowSmokeDet ? 'font-semibold text-rose-400' : 'text-slate-200'}>
                           {row.smoke?.value ?? '—'}
                         </span>
                         {rowSmokeDet && (
-                          <span className="ml-1.5 text-[10px] font-semibold text-red-400">
+                          <span className="ml-1.5 text-[10px] font-semibold text-rose-400">
                             (SMOKE)
                           </span>
                         )}
@@ -667,6 +846,18 @@ export const SensorsDashboardPage: React.FC = () => {
                         <span className="rounded-md bg-slate-800 px-2 py-0.5 text-[11px] text-slate-300">
                           {row.is_simulated ? 'Simulated' : 'Hardware'}
                         </span>
+                      </td>
+                      <td className="px-4 py-3 whitespace-nowrap text-right">
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteEntry(row.id)}
+                          disabled={!row.id || deleting}
+                          title="Delete this entry"
+                          className="inline-flex items-center gap-1 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 px-2.5 py-1 text-[11px] font-semibold text-rose-300 transition disabled:opacity-40 cursor-pointer"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                          Delete
+                        </button>
                       </td>
                     </tr>
                   );

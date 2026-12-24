@@ -2,10 +2,12 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 from backend.database import get_db
 from backend.firebase_admin import (
+    deleteData,
     get_firebase_status,
     is_firebase_enabled,
     perform_firebase_handshake,
     readData,
+    safe_key,
 )
 from backend.firebase_sync import sync_database_to_firebase
 
@@ -98,3 +100,24 @@ def get_rtdb_sensors(limit: int = Query(default=30, ge=1, le=200)):
         "live": live if isinstance(live, dict) else None,
         "history": history,
     }
+
+
+@router.delete("/sensors/history")
+def clear_sensor_history():
+    if not is_firebase_enabled():
+        raise HTTPException(status_code=503, detail="Firebase integration is disabled")
+    ok = deleteData("sensor_history")
+    if not ok:
+        raise HTTPException(status_code=502, detail="Failed to clear sensor history in Firebase")
+    return {"status": "cleared"}
+
+
+@router.delete("/sensors/history/{entry_id}")
+def delete_sensor_history_entry(entry_id: str):
+    if not is_firebase_enabled():
+        raise HTTPException(status_code=503, detail="Firebase integration is disabled")
+    clean_id = safe_key(entry_id)
+    ok = deleteData(f"sensor_history/{clean_id}")
+    if not ok:
+        raise HTTPException(status_code=502, detail="Failed to delete sensor history entry")
+    return {"status": "deleted", "id": clean_id}

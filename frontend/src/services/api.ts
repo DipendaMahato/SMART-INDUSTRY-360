@@ -182,4 +182,8 @@ export const api = {
     request<any>(`/firebase/event-image/${encodeURIComponent(eventId)}`),
   getFirebaseSensors: (limit = 30) =>
     request<any>(`/firebase/sensors?limit=${limit}`),
+  clearSensorHistory: () =>
+    request<any>('/firebase/sensors/history', { method: 'DELETE' }),
+  deleteSensorHistoryEntry: (id: string) =>
+    request<any>(`/firebase/sensors/history/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 };
