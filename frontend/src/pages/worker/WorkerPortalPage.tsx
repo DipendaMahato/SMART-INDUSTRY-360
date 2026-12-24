@@ -3,16 +3,9 @@ import { Link, useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
   Radio,
-  Flame,
-  ShieldCheck,
-  MapPin,
-  CheckCircle2,
   Bell,
   ArrowLeft,
-  Send,
-  UserCheck,
   Footprints,
-  PhoneCall,
   LogOut,
 } from 'lucide-react';
 import { api } from '../../services/api';
@@ -22,30 +15,22 @@ import { useWebSocket } from '../../context/WebSocketContext';
 import { StatusBadge } from '../../components/common/StatusBadge';
 
 export const WorkerPortalPage: React.FC = () => {
-  const { user, logout } = useAuth();
+  const { user } = useAuth();
   const navigate = useNavigate();
   const { isConnected, subscribe } = useWebSocket();
-  const [selectedZone, setSelectedZone] = useState<number>(1);
-  const [zones, setZones] = useState<any[]>([]);
-  const [sosActive, setSosActive] = useState<boolean>(false);
+  const selectedZone = 1;
   const [sosCountdown, setSosCountdown] = useState<number | null>(null);
   const [sosDispatched, setSosDispatched] = useState<boolean>(false);
-  const [reportSuccess, setReportSuccess] = useState<string | null>(null);
-  const [incidentTitle, setIncidentTitle] = useState('');
-  const [incidentCategory, setIncidentCategory] = useState('HAZARDOUS_GAS');
-  const [incidentDesc, setIncidentDesc] = useState('');
   const [activeAlerts, setActiveAlerts] = useState<any[]>([]);
   const [visionStatus, setVisionStatus] = useState<any>(null);
 
   useEffect(() => {
     const loadData = async () => {
       try {
-        const [z, a, vis] = await Promise.all([
-          api.getZones(1),
+        const [a, vis] = await Promise.all([
           api.getAlerts(),
           api.getVisionStatus(1).catch(() => null),
         ]);
-        setZones(z);
         setActiveAlerts(a.filter((al) => al.delivery_status !== 'ACKNOWLEDGED'));
         if (vis) setVisionStatus(vis);
       } catch (err) {
@@ -99,33 +84,10 @@ export const WorkerPortalPage: React.FC = () => {
 
   const executeSosDispatch = async () => {
     try {
-      setSosActive(true);
       await api.triggerWorkerSOS(selectedZone, `Worker ${user?.full_name || 'Anonymous'} pressed SOS button`);
       setSosDispatched(true);
     } catch (err) {
       console.error('SOS dispatch error:', err);
-    }
-  };
-
-  const handleManualReport = async (e: React.FormEvent) => {
-    e.preventDefault();
-    try {
-      await api.createIncident({
-        plant_id: 1,
-        zone_id: selectedZone,
-        category: incidentCategory,
-        severity: 'HIGH',
-        detection_method: 'MANUAL_REPORT',
-        title: incidentTitle || `${incidentCategory} reported by frontline worker`,
-        description: incidentDesc || 'Observed by floor worker through Mobile Safety Portal',
-        assigned_team: 'Safety Response Team',
-      });
-      setReportSuccess('Hazard report transmitted to Control Room dispatch!');
-      setIncidentTitle('');
-      setIncidentDesc('');
-      setTimeout(() => setReportSuccess(null), 5000);
-    } catch (err: any) {
-      alert(`Report failed: ${err.message}`);
     }
   };
 
@@ -137,8 +99,6 @@ export const WorkerPortalPage: React.FC = () => {
       console.error(err);
     }
   };
-
-  const currentZoneObj = zones.find((z) => z.id === selectedZone);
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col max-w-md mx-auto border-x border-slate-900 shadow-2xl">
@@ -193,34 +153,6 @@ export const WorkerPortalPage: React.FC = () => {
           </button>
         </div>
 
-        {/* Zone Selector & Check-In */}
-        <div className="p-3.5 rounded-xl bg-slate-900 border border-slate-800 space-y-2">
-          <div className="flex items-center justify-between text-xs">
-            <span className="text-slate-400 font-medium flex items-center gap-1.5">
-              <MapPin className="w-3.5 h-3.5 text-blue-400" />
-              Current Assigned Production Bay
-            </span>
-            <span className="font-mono text-emerald-400 text-[11px]">CHECKED IN</span>
-          </div>
-          <select
-            value={selectedZone}
-            onChange={(e) => setSelectedZone(Number(e.target.value))}
-            className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-slate-200 text-xs font-medium focus:outline-none focus:border-blue-500"
-          >
-            {zones.map((z) => (
-              <option key={z.id} value={z.id}>
-                Zone {z.id}: {z.name} ({z.hazard_status})
-              </option>
-            ))}
-          </select>
-          {currentZoneObj?.hazard_status === 'EVACUATE' && (
-            <div className="p-2 rounded bg-rose-950/80 border border-rose-800 text-rose-200 text-xs font-bold animate-pulse flex items-center gap-1.5">
-              <AlertTriangle className="w-4 h-4 text-rose-400" />
-              <span>EVACUATION ORDER ACTIVE FOR THIS ZONE!</span>
-            </div>
-          )}
-        </div>
-
         {/* SOS Emergency Distress Hero Button */}
         <div className="p-6 rounded-2xl bg-gradient-to-b from-rose-950/40 to-slate-900 border border-rose-900/60 text-center space-y-4">
           <div className="text-xs font-bold text-rose-400 uppercase tracking-widest font-mono">
@@ -231,7 +163,7 @@ export const WorkerPortalPage: React.FC = () => {
             <div className="p-4 rounded-xl bg-rose-900/80 border border-rose-600 text-white space-y-2 animate-bounce">
               <div className="font-black text-lg">DISTRESS DISPATCHED!</div>
               <p className="text-xs text-rose-100">
-                Medical and Safety teams notified. Siren activated in {currentZoneObj?.name}. Stay calm and move towards nearest emergency exit.
+                Medical and Safety teams notified. Siren activated. Stay calm and move towards nearest emergency exit.
               </p>
             </div>
           ) : sosCountdown !== null ? (
@@ -306,58 +238,6 @@ export const WorkerPortalPage: React.FC = () => {
             ))}
           </div>
         )}
-
-        {/* Hazard Incident Reporting Form */}
-        <div className="p-4 rounded-xl bg-slate-900 border border-slate-800 space-y-3">
-          <div className="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-1.5">
-            <Flame className="w-3.5 h-3.5 text-blue-400" />
-            Report Industrial Hazard
-          </div>
-
-          {reportSuccess && (
-            <div className="p-2.5 rounded bg-emerald-950/60 border border-emerald-800 text-emerald-300 text-xs flex items-center gap-1.5">
-              <CheckCircle2 className="w-3.5 h-3.5" />
-              <span>{reportSuccess}</span>
-            </div>
-          )}
-
-          <form onSubmit={handleManualReport} className="space-y-3 text-xs">
-            <div>
-              <label className="block text-slate-400 mb-1">Hazard Category</label>
-              <select
-                value={incidentCategory}
-                onChange={(e) => setIncidentCategory(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-slate-200 focus:outline-none focus:border-blue-500"
-              >
-                <option value="HAZARDOUS_GAS">Hazardous Gas Odor / Leak</option>
-                <option value="FIRE_SMOKE">Fire / Smoke or Visible Sparking</option>
-                <option value="MISSING_PPE">PPE Compliance Violation</option>
-                <option value="WORKER_FALL_INJURY">Worker Slip / Fall / Injury</option>
-                <option value="RESTRICTED_ZONE_BREACH">Forklift Proximity / Blocked Exit</option>
-                <option value="EQUIPMENT_ELECTRICAL_FAULT">Machine Jam or Electrical Arching</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-slate-400 mb-1">Brief Description</label>
-              <textarea
-                rows={2}
-                value={incidentDesc}
-                onChange={(e) => setIncidentDesc(e.target.value)}
-                placeholder="Describe exact machine or location..."
-                className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-slate-200 focus:outline-none focus:border-blue-500"
-              />
-            </div>
-
-            <button
-              type="submit"
-              className="w-full py-2.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-bold uppercase tracking-wider transition-all flex items-center justify-center gap-1.5"
-            >
-              <Send className="w-3 h-3" />
-              <span>Submit Hazard Report</span>
-            </button>
-          </form>
-        </div>
 
         {/* Muster Point Instructions */}
         <div className="p-4 rounded-xl bg-slate-900 border border-slate-800 space-y-2 text-xs">
