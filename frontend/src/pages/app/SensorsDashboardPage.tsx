@@ -177,7 +177,7 @@ export const SensorsDashboardPage: React.FC = () => {
   }, [history]);
 
   const recentRows = useMemo(() => {
-    return [...history].reverse().slice(0, 15);
+    return [...history].reverse().slice(0, 1);
   }, [history]);
 
   const deviceOnline = live?.device?.online ?? false;
@@ -579,7 +579,7 @@ export const SensorsDashboardPage: React.FC = () => {
             <h2 className="text-base font-semibold text-white">Recent Sensor History</h2>
           </div>
           <span className="text-xs text-slate-400">
-            Showing latest {recentRows.length} readings
+            Latest recorded reading
           </span>
         </div>
 
