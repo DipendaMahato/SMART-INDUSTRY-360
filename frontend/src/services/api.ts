@@ -180,4 +180,6 @@ export const api = {
   getFirebaseSnapshot: () => request<any>('/firebase/snapshot'),
   getRtdbEventImage: (eventId: string) =>
     request<any>(`/firebase/event-image/${encodeURIComponent(eventId)}`),
+  getFirebaseSensors: (limit = 30) =>
+    request<any>(`/firebase/sensors?limit=${limit}`),
 };

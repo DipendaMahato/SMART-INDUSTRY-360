@@ -7,6 +7,7 @@ import {
   UserX,
   Truck,
   Activity,
+  Cpu,
   LayoutDashboard,
 } from 'lucide-react';
 
@@ -62,6 +63,14 @@ export const HomePage: React.FC = () => {
       path: '/app/monitoring',
       color: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/25 hover:border-emerald-400/60',
       ctaColor: 'text-emerald-400 group-hover:text-emerald-300',
+    },
+    {
+      icon: Cpu,
+      title: 'Sensor Dashboard',
+      desc: 'Live smoke, temperature, humidity, distance, PIR motion, and buzzer telemetry.',
+      path: '/app/sensors',
+      color: 'text-cyan-400 bg-cyan-500/10 border-cyan-500/25 hover:border-cyan-400/60',
+      ctaColor: 'text-cyan-400 group-hover:text-cyan-300',
     },
   ];
 
@@ -137,7 +146,7 @@ export const HomePage: React.FC = () => {
       {/* ── Direct Workspace Links ── */}
       <section className="py-10 bg-slate-950">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
             {workspaces.map((ws) => {
               const Icon = ws.icon;
               return (

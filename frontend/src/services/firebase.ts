@@ -135,6 +135,49 @@ export const subscribeRecentEvents = (
 };
 
 /**
+ * Subscribe to real-time hardware sensor status at `SmartIndustry360`.
+ */
+export const subscribeSensorLive = (
+  callback: (data: any | null) => void
+): Unsubscribe => {
+  return subscribe("SmartIndustry360", (val) => {
+    callback(val && typeof val === "object" ? val : null);
+  });
+};
+
+/**
+ * Subscribe to the most recent `sensor_history` entries ordered by `timestamp`
+ * matching the `.indexOn: ["timestamp"]` RTDB security rule.
+ */
+export const subscribeSensorHistory = (
+  callback: (items: any[]) => void,
+  limitCount = 30
+): Unsubscribe => {
+  const historyQuery = query(
+    ref(db, "sensor_history"),
+    orderByChild("timestamp"),
+    limitToLast(limitCount)
+  );
+  return onValue(
+    historyQuery,
+    (snapshot: DataSnapshot) => {
+      const val = snapshot.val();
+      if (!val || typeof val !== "object") {
+        callback([]);
+        return;
+      }
+      const list = Object.entries(val as Record<string, any>)
+        .map(([key, item]) => ({ id: key, ...(item || {}) }))
+        .sort((a, b) => Number(a?.timestamp || 0) - Number(b?.timestamp || 0));
+      callback(list);
+    },
+    (error) => {
+      console.warn("Firebase subscribeSensorHistory warning:", error.message);
+    }
+  );
+};
+
+/**
  * Subscribe to Firebase Realtime Database live connection state (.info/connected).
  */
 export const subscribeFirebaseConnection = (

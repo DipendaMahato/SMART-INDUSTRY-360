@@ -9,6 +9,12 @@
     "ai_models":        { ".read": true },
     "evacuation_plans": { ".read": true },
     "gateway_health":   { ".read": true },
+    "SmartIndustry360": { ".read": true },
+
+    "sensor_history": {
+      ".read": true,
+      ".indexOn": ["timestamp"]
+    },
 
     "events": {
       ".read": true,

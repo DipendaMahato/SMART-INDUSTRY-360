@@ -77,3 +77,24 @@ def get_rtdb_event_image(event_id: str):
     if not isinstance(record, dict):
         raise HTTPException(status_code=404, detail="Event snapshot not found")
     return record
+
+
+@router.get("/sensors")
+def get_rtdb_sensors(limit: int = Query(default=30, ge=1, le=200)):
+    if not is_firebase_enabled():
+        return {"enabled": False, "live": None, "history": []}
+    live = readData("SmartIndustry360")
+    raw_history = readData("sensor_history") or {}
+    history = []
+    if isinstance(raw_history, dict):
+        for key, item in raw_history.items():
+            if isinstance(item, dict):
+                entry = {"id": key, **item}
+                history.append(entry)
+        history.sort(key=lambda x: x.get("timestamp") or 0)
+        history = history[-limit:]
+    return {
+        "enabled": True,
+        "live": live if isinstance(live, dict) else None,
+        "history": history,
+    }
