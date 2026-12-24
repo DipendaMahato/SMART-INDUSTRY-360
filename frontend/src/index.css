@@ -145,14 +145,39 @@ html {
 .dashboard-card {
   position: relative;
   overflow: hidden;
-  transition: transform 0.28s cubic-bezier(0.16, 1, 0.3, 1),
-              box-shadow 0.28s cubic-bezier(0.16, 1, 0.3, 1),
-              border-color 0.28s ease;
+  backdrop-filter: blur(12px);
+  transition: transform 0.32s cubic-bezier(0.16, 1, 0.3, 1),
+              box-shadow 0.32s cubic-bezier(0.16, 1, 0.3, 1),
+              border-color 0.32s ease,
+              background-color 0.32s ease;
+}
+
+.dashboard-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    115deg,
+    transparent 20%,
+    rgba(255, 255, 255, 0.045) 45%,
+    rgba(56, 189, 248, 0.06) 50%,
+    transparent 75%
+  );
+  transform: translateX(-120%);
+  transition: transform 0.75s cubic-bezier(0.16, 1, 0.3, 1);
+  pointer-events: none;
+}
+
+.dashboard-card:hover::after {
+  transform: translateX(120%);
 }
 
 .dashboard-card:hover {
-  transform: translateY(-3px);
-  box-shadow: 0 18px 38px -12px rgba(2, 6, 23, 0.75), 0 0 0 1px rgba(59, 130, 246, 0.18);
+  transform: translateY(-4px);
+  box-shadow:
+    0 20px 40px -14px rgba(2, 6, 23, 0.85),
+    0 0 24px -6px rgba(56, 189, 248, 0.22),
+    0 0 0 1px rgba(59, 130, 246, 0.25);
 }
 
 .dashboard-grid-bg {

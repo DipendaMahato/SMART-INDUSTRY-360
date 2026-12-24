@@ -110,12 +110,13 @@ export const HomePage: React.FC = () => {
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-            {visionModels.map((model) => {
+            {visionModels.map((model, idx) => {
               const Icon = model.icon;
+              const animClass = `animate-fade-up-${Math.min(idx + 1, 4)}`;
               return (
                 <div
                   key={model.title}
-                  className={`dashboard-card group relative h-full flex flex-col justify-between p-5 rounded-2xl bg-gradient-to-b ${model.accent} border shadow-lg`}
+                  className={`dashboard-card ${animClass} group relative h-full flex flex-col justify-between p-5 rounded-2xl bg-gradient-to-b ${model.accent} border shadow-lg`}
                 >
                   <div>
                     <div className={`w-10 h-10 rounded-xl border flex items-center justify-center mb-3.5 ${model.iconColor}`}>
@@ -138,13 +139,14 @@ export const HomePage: React.FC = () => {
       <section className="py-10 bg-slate-950">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            {workspaces.map((ws) => {
+            {workspaces.map((ws, idx) => {
               const Icon = ws.icon;
+              const animClass = `animate-fade-up-${Math.min(idx + 1, 4)}`;
               return (
                 <Link
                   key={ws.path}
                   to={ws.path}
-                  className={`dashboard-card group h-full p-5 sm:p-6 rounded-2xl bg-slate-900/80 border ${ws.color} flex items-center justify-between gap-4`}
+                  className={`dashboard-card ${animClass} group h-full p-5 sm:p-6 rounded-2xl bg-slate-900/80 border ${ws.color} flex items-center justify-between gap-4`}
                 >
                   <div className="flex items-start gap-4">
                     <div className={`w-11 h-11 rounded-xl border flex items-center justify-center shrink-0 ${ws.color}`}>

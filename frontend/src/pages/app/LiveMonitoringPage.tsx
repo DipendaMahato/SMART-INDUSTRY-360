@@ -221,15 +221,16 @@ export const LiveMonitoringPage: React.FC<{ plantId: number }> = ({ plantId }) =
       </div>
 
       {/* ── Key Telemetry Strip ── */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 animate-fade-up">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         {/* 1 — Camera Feed */}
         <div
-          className={`dashboard-card p-4 rounded-2xl border shadow-lg ${
+          className={`dashboard-card animate-fade-up p-4 rounded-2xl border shadow-lg ${
             visionStatus?.camera_connected
               ? 'bg-gradient-to-br from-emerald-950/50 via-slate-900 to-slate-900 border-emerald-500/40 hazard-glow-green'
               : 'bg-gradient-to-br from-slate-900 to-slate-950/90 border-slate-800'
           }`}
         >
+          <div className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-transparent via-emerald-400/70 to-transparent" />
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
               Camera Feed
@@ -266,12 +267,13 @@ export const LiveMonitoringPage: React.FC<{ plantId: number }> = ({ plantId }) =
 
         {/* 2 — Safety Alarm */}
         <div
-          className={`dashboard-card p-4 rounded-2xl border shadow-lg ${
+          className={`dashboard-card animate-fade-up-1 p-4 rounded-2xl border shadow-lg ${
             visionStatus?.alarm_active || activeEventsCount > 0
               ? 'bg-gradient-to-br from-rose-950/70 via-slate-900 to-slate-900 border-rose-500/60 hazard-glow-red'
               : 'bg-gradient-to-br from-slate-900 to-slate-950/90 border-slate-800'
           }`}
         >
+          <div className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-transparent via-rose-400/60 to-transparent" />
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
               Safety Alarm
@@ -312,7 +314,8 @@ export const LiveMonitoringPage: React.FC<{ plantId: number }> = ({ plantId }) =
         </div>
 
         {/* 3 — Inference Rate */}
-        <div className="dashboard-card p-4 rounded-2xl bg-gradient-to-br from-slate-900 to-slate-950/90 border border-slate-800 shadow-lg">
+        <div className="dashboard-card animate-fade-up-2 p-4 rounded-2xl bg-gradient-to-br from-slate-900 to-slate-950/90 border border-slate-800 shadow-lg">
+          <div className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-transparent via-cyan-400/70 to-transparent" />
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
               Inference Rate
@@ -334,7 +337,8 @@ export const LiveMonitoringPage: React.FC<{ plantId: number }> = ({ plantId }) =
         </div>
 
         {/* 4 — Objects & Evidence */}
-        <div className="dashboard-card p-4 rounded-2xl bg-gradient-to-br from-slate-900 to-slate-950/90 border border-slate-800 shadow-lg">
+        <div className="dashboard-card animate-fade-up-3 p-4 rounded-2xl bg-gradient-to-br from-slate-900 to-slate-950/90 border border-slate-800 shadow-lg">
+          <div className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-transparent via-purple-400/70 to-transparent" />
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
               Objects in Frame

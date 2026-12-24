@@ -526,7 +526,8 @@ export const SensorsDashboardPage: React.FC = () => {
       {/* 3 Dedicated Per-Sensor Telemetry Graphs */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
         {/* Graph 1: Smoke & Gas ADC */}
-        <div className="dashboard-card p-5 rounded-2xl border border-slate-800 bg-slate-900/95 shadow-xl">
+        <div className="dashboard-card animate-fade-up-1 p-5 rounded-2xl border border-slate-800 bg-slate-900/95 shadow-xl">
+          <div className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-transparent via-amber-400/70 to-transparent" />
           <div className="mb-3 flex items-center justify-between">
             <div className="flex items-center gap-2">
               <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-400">
@@ -582,7 +583,8 @@ export const SensorsDashboardPage: React.FC = () => {
         </div>
 
         {/* Graph 2: DHT Temperature & Humidity */}
-        <div className="dashboard-card p-5 rounded-2xl border border-slate-800 bg-slate-900/95 shadow-xl">
+        <div className="dashboard-card animate-fade-up-2 p-5 rounded-2xl border border-slate-800 bg-slate-900/95 shadow-xl">
+          <div className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-transparent via-rose-400/70 to-transparent" />
           <div className="mb-3 flex items-center justify-between">
             <div className="flex items-center gap-2">
               <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-rose-500/15 border border-rose-500/30 text-rose-400">
@@ -660,7 +662,8 @@ export const SensorsDashboardPage: React.FC = () => {
         </div>
 
         {/* Graph 3: Ultrasonic Distance */}
-        <div className="dashboard-card p-5 rounded-2xl border border-slate-800 bg-slate-900/95 shadow-xl">
+        <div className="dashboard-card animate-fade-up-3 p-5 rounded-2xl border border-slate-800 bg-slate-900/95 shadow-xl">
+          <div className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-transparent via-cyan-400/70 to-transparent" />
           <div className="mb-3 flex items-center justify-between">
             <div className="flex items-center gap-2">
               <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-cyan-500/15 border border-cyan-500/30 text-cyan-400">
@@ -719,8 +722,9 @@ export const SensorsDashboardPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Recent Sensor History (Latest 1 Entry + Delete Controls) */}
-      <div className="dashboard-card overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/95 shadow-xl">
+      {/* Recent Sensor History (Latest 5 Entries + Delete Controls) */}
+      <div className="dashboard-card animate-fade-up-4 overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/95 shadow-xl">
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-transparent via-emerald-400/70 to-transparent" />
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 px-5 py-4">
           <div className="flex items-center gap-2.5">
             <Wind className="h-4 w-4 text-emerald-400" />
