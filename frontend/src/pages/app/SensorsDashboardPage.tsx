@@ -224,9 +224,15 @@ export const SensorsDashboardPage: React.FC = () => {
   );
   const hasValidDistance = useMemo(() => chartData.some((d) => d.distance !== null), [chartData]);
 
-  // Show only the latest single history entry
+  // Show the latest 5 history entries sorted newest-first
   const latestHistoryRows = useMemo(() => {
-    return [...history].reverse().slice(0, 1);
+    return [...history]
+      .sort(
+        (a, b) =>
+          (b.timestamp ?? b.device?.last_seen ?? 0) -
+          (a.timestamp ?? a.device?.last_seen ?? 0)
+      )
+      .slice(0, 5);
   }, [history]);
 
   const deviceOnline = live?.device?.online ?? false;
@@ -721,7 +727,7 @@ export const SensorsDashboardPage: React.FC = () => {
             <div>
               <h2 className="text-base font-semibold text-white">Recent Sensor History</h2>
               <p className="text-[11px] text-slate-400">
-                Showing only the latest recorded entry ({history.length} total in history).
+                Showing latest {latestHistoryRows.length} recorded entries ({history.length} total in history).
               </p>
             </div>
           </div>
